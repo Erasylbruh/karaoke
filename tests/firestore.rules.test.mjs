@@ -18,7 +18,7 @@ let env;
 before(async () => {
   env = await initializeTestEnvironment({
     projectId: 'demo-karaoke',
-    firestore: { rules: readFileSync(process.env.RULES, 'utf8'), host: '127.0.0.1', port: 8080 },
+    firestore: { rules: readFileSync(process.env.RULES || 'firestore.rules', 'utf8'), host: '127.0.0.1', port: 8080 },
   });
 });
 after(async () => env.cleanup());
@@ -44,8 +44,8 @@ beforeEach(async () => {
     await db.doc('notifications/w1').set({ id: 'w1', userId: 'alice', actorId: 'admin', type: 'warning', text: 'warn', createdAt: 'x', read: false });
     await db.doc('downloads/d1').set({ id: 'd1', userId: 'alice', karaokeId: 'k1', title: 'Song', artist: 'A', format: 'reel', createdAt: 'x' });
     await db.doc('events/alice_listen_2026-11-16').set({ id: 'alice_listen_2026-11-16', authorId: 'alice', type: 'listen', day: '2026-11-16', count: 1 });
-    await db.doc('comments/c1').set({ id: 'c1', karaokeId: 'k1', userId: 'bob', userName: 'bob', userAvatar: '', content: 'top', createdAt: 'x' });
-    await db.doc('comments/c2').set({ id: 'c2', karaokeId: 'k1', userId: 'carol', userName: 'carol', userAvatar: '', content: 'reply', createdAt: 'x', parentId: 'c1' });
+    await db.doc('comments/c1').set({ id: 'c1', karaokeId: 'k1', userId: 'bob', userName: 'bob', userAvatar: '', content: 'top', createdAt: 'x', visibility: 'public' });
+    await db.doc('comments/c2').set({ id: 'c2', karaokeId: 'k1', userId: 'carol', userName: 'carol', userAvatar: '', content: 'reply', createdAt: 'x', parentId: 'c1', visibility: 'public' });
     await db.doc('follows/alice').set({ id: 'alice', followers: ['bob'] });
     await db.doc('likes/bob').set({ id: 'bob', ids: [] });
     await db.doc('playlists/p1').set({ id: 'p1', ownerId: 'bob', name: 'Mine', karaokeIds: [], createdAt: 'x' });
@@ -125,7 +125,9 @@ test('own profile: edit allowed fields, drop the old public email, change the ta
   await assertSucceeds(a.doc('users/alice').update({ username: 'alice2' }));
   await assertFails(a.doc('userPrivate/alice').update({ warnings: 0 }));
   await assertSucceeds(as('admin').doc('userPrivate/alice').update({ warnings: 2, banReason: 'spam' }));
-  await assertSucceeds(as('admin').doc('users/alice').update({ status: 'warned' }));
+  // Client SDK (even admin) cannot modify role, banned, restrictions, copyrightStrikes, or status on users/{id}.
+  await assertFails(as('admin').doc('users/alice').update({ status: 'warned' }));
+  await assertFails(as('admin').doc('users/alice').update({ role: 'moderator' }));
 });
 
 test('notifications: only the recipient reads them; actors write as themselves with real names', async () => {
@@ -143,8 +145,9 @@ test('notifications: only the recipient reads them; actors write as themselves w
   await assertFails(guest().doc('notifications/n4').set(n('n4', { actorId: 'bob' })));
   await assertFails(as('bob').doc('notifications/n5').set(n('n5', { actorId: 'bob', type: 'warning' })));
   await assertFails(as('bob').doc('notifications/n5b').set(n('n5b', { actorId: 'bob', type: 'report' })));
-  await assertSucceeds(as('admin').doc('notifications/n6').set(n('n6', { actorId: 'admin', type: 'warning' })));
-  await assertSucceeds(as('admin').doc('notifications/n7').set(n('n7', { actorId: 'admin', type: 'report', text: 'Ответ по жалобе' })));
+  // Moderation notifications are server-only now, even admins cannot write them from client SDK.
+  await assertFails(as('admin').doc('notifications/n6').set(n('n6', { actorId: 'admin', type: 'warning' })));
+  await assertFails(as('admin').doc('notifications/n7').set(n('n7', { actorId: 'admin', type: 'report', text: 'Ответ по жалобе' })));
   await assertSucceeds(as('alice').doc('notifications/n1').update({ read: true }));
   await assertFails(as('bob').doc('notifications/n1').update({ read: true }));
   await assertFails(as('alice').doc('notifications/w1').delete());

@@ -5,9 +5,10 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Karaoke, LyricLine, Visibility } from '@/lib/types';
 import { useAuth } from '@/context/AuthContext';
-import { saveKaraoke, updateKaraoke, getKaraokeById, fetchKaraokeById, getKaraokes, artistSlug, initialRecommendationScore, uid, getGenres, MAX_GENRES } from '@/lib/storage';
+import { saveKaraoke, updateKaraoke, applyLocalKaraokeVisibility, getKaraokeById, fetchKaraokeById, getKaraokes, artistSlug, initialRecommendationScore, uid, getGenres, MAX_GENRES, activeRestrictionUntilMs } from '@/lib/storage';
+import { authedFetch } from '@/lib/moderation/client';
 import { pluralRu, safeMediaUrl } from '@/lib/format';
-import { isBlobRef, putBlob, resolveBlobUrl } from '@/lib/blob-store';
+import { StorageRefusedError, isBlobRef, isCloudFileUrl, putBlob, resolveBlobUrl } from '@/lib/blob-store';
 import {
   DEFAULT_FONTS,
   POPULAR_FONTS,
@@ -137,7 +138,9 @@ export default function KaraokeCreator({ editId }: { editId?: string } = {}) {
     toastTimer.current = setTimeout(() => setToast(null), Math.max(2800, msg.length * 60));
   };
 
+  const uploadBlockedUntil = activeRestrictionUntilMs(user, 'upload');
   const [editState, setEditState] = useState<'none' | 'loaded' | 'denied'>('none');
+  const [originalVisibility, setOriginalVisibility] = useState<Visibility>('public');
   useEffect(() => {
     if (!editId || isLoading) return;
     let alive = true;
@@ -180,6 +183,7 @@ export default function KaraokeCreator({ editId }: { editId?: string } = {}) {
       setAspectRatio(k.style.aspectRatio === '16:9' || k.style.aspectRatio === 'h' ? 'h' : 'v');
       setTextY(k.style.textY ?? 50);
       setVisibility(k.visibility);
+      setOriginalVisibility(k.visibility);
       setRightsConfirmed(true);
       setEditState('loaded');
     })();
@@ -215,6 +219,9 @@ export default function KaraokeCreator({ editId }: { editId?: string } = {}) {
     }
     // Uploads are accepted only from signed-in accounts with a confirmed email (/api/storage/upload).
     if (!user) return openAuthPrompt('Чтобы загрузить песню, войдите или зарегистрируйтесь.');
+    if (uploadBlockedUntil) {
+      return showToast(`Загрузка треков ограничена до ${new Date(uploadBlockedUntil).toLocaleDateString('ru-RU')}`);
+    }
     if (!(await ensureVerified())) return showToast('Подтвердите email по ссылке из письма, чтобы загружать песни');
     setBusy(true);
     setUploadShare(0);
@@ -241,8 +248,8 @@ export default function KaraokeCreator({ editId }: { editId?: string } = {}) {
       setAudioName(file.name);
       setDemoAudio(false);
       if (!title) setTitle(file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' '));
-    } catch {
-      showToast('Не удалось сохранить файл. Проверьте свободное место в браузере');
+    } catch (e) {
+      showToast(e instanceof StorageRefusedError ? e.message : 'Не удалось сохранить файл. Проверьте свободное место в браузере');
     } finally {
       setBusy(false);
       setUploadShare(null);
@@ -493,6 +500,9 @@ export default function KaraokeCreator({ editId }: { editId?: string } = {}) {
       return showToast('Подтвердите соблюдение авторских прав и правил платформы');
     }
 
+    if (!editId && uploadBlockedUntil) {
+      return showToast(`Создание и загрузка треков ограничены до ${new Date(uploadBlockedUntil).toLocaleDateString('ru-RU')}`);
+    }
     // Reuse the spelling of an artist that already exists, so "queen" and "Queen" share one page.
     const existingArtist = knownArtists.find((a) => artistSlug(a) === artistSlug(artist));
 
@@ -505,9 +515,29 @@ export default function KaraokeCreator({ editId }: { editId?: string } = {}) {
         duration: Math.ceil(audioDuration || (finalLines[finalLines.length - 1].end ?? 0) + 4) || 40,
         audioUrl: audioRef_ ?? undefined,
         style: styleObj,
-        visibility,
         lyrics: finalLines,
       });
+      if (
+        visibility !== originalVisibility &&
+        (visibility === 'public' || visibility === 'unlisted' || visibility === 'private')
+      ) {
+        const visRes = await authedFetch('/api/karaokes/visibility', {
+          method: 'POST',
+          body: JSON.stringify({ karaokeId: editId, visibility }),
+        });
+        if (visRes.ok) applyLocalKaraokeVisibility(editId, visibility);
+        else showToast(visRes.error || 'Не удалось обновить видимость трека');
+      }
+      if (audioRef_ && isCloudFileUrl(audioRef_)) {
+        const syncRes = await authedFetch('/api/karaokes/sync-audio', {
+          method: 'POST',
+          body: JSON.stringify({ karaokeId: editId }),
+        });
+        if (!syncRes.ok && syncRes.status === 422) {
+          showToast(syncRes.error || 'Этот файл ранее был удалён по жалобе на авторские права');
+          return;
+        }
+      }
       showToast('Изменения сохранены');
       setTimeout(() => router.push('/studio/content'), 700);
       return;
@@ -539,6 +569,16 @@ export default function KaraokeCreator({ editId }: { editId?: string } = {}) {
     };
 
     saveKaraoke(newKaraoke);
+    if (audioRef_ && isCloudFileUrl(audioRef_)) {
+      const syncRes = await authedFetch('/api/karaokes/sync-audio', {
+        method: 'POST',
+        body: JSON.stringify({ karaokeId: newKaraoke.id }),
+      });
+      if (!syncRes.ok && syncRes.status === 422) {
+        showToast(syncRes.error || 'Этот файл ранее был удалён по жалобе на авторские права');
+        return;
+      }
+    }
     showToast(
       visibility === 'public' ? 'Опубликовано!' : visibility === 'unlisted' ? 'Сохранено: доступно по ссылке' : 'Сохранено: видите только вы'
     );
@@ -629,6 +669,11 @@ export default function KaraokeCreator({ editId }: { editId?: string } = {}) {
           </Link>
         )}
         <h1 className="pg-h">{editId ? `Редактирование: ${title || 'караоке'}` : 'Создать караоке'}</h1>
+        {uploadBlockedUntil && (
+          <p className="card sm err" role="alert" style={{ marginBottom: 16 }}>
+            Загрузка и публикация новых треков ограничена до {new Date(uploadBlockedUntil).toLocaleDateString('ru-RU')}.
+          </p>
+        )}
         <p className="pg-sub">Шаг {step + 1} из {STEPS.length}: {STEPS[step]}</p>
 
         <div className="stepper" role="tablist">

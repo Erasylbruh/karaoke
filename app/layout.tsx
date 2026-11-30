@@ -12,6 +12,7 @@ import { DownloadsProvider } from '@/context/DownloadsContext';
 import DownloadsPanel from '@/components/downloads/DownloadsPanel';
 import VerifyEmailBanner from '@/components/layout/VerifyEmailBanner';
 import ConsentBanner from '@/components/layout/ConsentBanner';
+import BanGate from '@/components/layout/BanGate';
 import { SITE_URL } from '@/lib/server-meta';
 
 export const metadata: Metadata = {
@@ -55,11 +56,18 @@ export default function RootLayout({
                 <SiteChrome><Navbar /></SiteChrome>
               </Suspense>
               <main>
-                <ConsentBanner />
-                <VerifyEmailBanner />
-                <Suspense fallback={<div style={{ minHeight: '60vh' }} />}>
-                  {children}
-                </Suspense>
+                <BanGate
+                  banners={
+                    <>
+                      <ConsentBanner />
+                      <VerifyEmailBanner />
+                    </>
+                  }
+                >
+                  <Suspense fallback={<div style={{ minHeight: '60vh' }} />}>
+                    {children}
+                  </Suspense>
+                </BanGate>
               </main>
               <Suspense fallback={null}>
                 <SiteChrome><Footer /></SiteChrome>

@@ -31,8 +31,15 @@ import {
 import { cols, setSyncScope } from '../lib/store';
 import { accountDeletionInProgress, deleteAccountCompletely, recordConsent, releaseUsername, reserveUsername } from '../lib/account';
 import { useDataVersion } from '../components/DataProvider';
+import { toMillis } from '../lib/moderation/time';
 
-export type AuthResult = { ok: true } | { ok: false; error: string };
+export type AuthResult = { ok: true; banned?: boolean } | { ok: false; error: string };
+
+export interface BanInfo {
+  uid: string;
+  reason: string | null;
+  untilMs: number | null;
+}
 
 interface RegisterData {
   username: string;
@@ -45,8 +52,13 @@ interface RegisterData {
 
 interface AuthContextType {
   user: User | null;
+  authUid: string | null;
+  isBanned: boolean;
+  banInfo: BanInfo | null;
   isAuthenticated: boolean;
   isAdmin: boolean;
+  isModerator: boolean;
+  isStaff: boolean;
   isLoading: boolean;
   /** Opens the shared "sign in / register" popup. `reason` is shown above the buttons. */
   openAuthPrompt: (reason?: string) => void;
@@ -93,12 +105,30 @@ const noopSubscribe = () => () => {};
 const useHydrated = () => useSyncExternalStore(noopSubscribe, () => true, () => false);
 
 function banMessage(u: User): string | null {
+  if (u.banned === true) {
+    const untilMs = toMillis(u.bannedUntil);
+    if (untilMs === null) return 'Аккаунт заблокирован навсегда' + (u.banReason ? `: ${u.banReason}` : '');
+    if (untilMs > Date.now()) {
+      return `Аккаунт заблокирован до ${new Date(untilMs).toLocaleDateString('ru-RU')}` + (u.banReason ? `: ${u.banReason}` : '');
+    }
+    return null;
+  }
   const s = effectiveStatus(u);
   if (s === 'banned_perm') return 'Аккаунт заблокирован навсегда' + (u.banReason ? `: ${u.banReason}` : '');
   if (s === 'banned_temp' && u.banUntil) {
     return `Аккаунт заблокирован до ${new Date(u.banUntil).toLocaleDateString('ru-RU')}` + (u.banReason ? `: ${u.banReason}` : '');
   }
   return null;
+}
+
+function computeBanInfo(uid: string, u: User | null): BanInfo | null {
+  if (!u || !banMessage(u)) return null;
+  const untilMs = u.bannedUntil ? toMillis(u.bannedUntil) : u.banUntil ? toMillis(u.banUntil) : null;
+  return {
+    uid,
+    reason: u.banReason ?? null,
+    untilMs,
+  };
 }
 
 function actionSettings(path: string) {
@@ -151,17 +181,45 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
-  const user = useMemo(() => {
-    if (!authUid) return null;
-    const u = getUserByUid(authUid) ?? null;
-    return u && !banMessage(u) ? u : null;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authUid, version]);
+  const [selfProfile, setSelfProfile] = useState<User | null>(null);
 
-  const isAdminRole = authUid ? getUserByUid(authUid)?.role === 'admin' : false;
   useEffect(() => {
-    setSyncScope(authUid ? { uid: authUid, admin: isAdminRole } : null);
-  }, [authUid, isAdminRole]);
+    let cancelled = false;
+    if (!authUid) return;
+    getDoc(doc(db, 'users', authUid))
+      .then((snap) => {
+        if (cancelled || !snap.exists()) return;
+        const data = { ...(snap.data() as User), id: snap.id };
+        cols.users.map.set(snap.id, data);
+        setSelfProfile(data);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [authUid]);
+
+  const rawProfile = useMemo(() => {
+    if (!authUid) return null;
+    const fromCol = getUserByUid(authUid);
+    if (fromCol) return fromCol;
+    return selfProfile && selfProfile.id === authUid ? selfProfile : null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authUid, selfProfile, version]);
+
+  const banInfo = useMemo(() => (authUid ? computeBanInfo(authUid, rawProfile) : null), [authUid, rawProfile]);
+
+  const user = useMemo(() => {
+    if (!rawProfile || banInfo) return null;
+    return rawProfile;
+  }, [rawProfile, banInfo]);
+
+  const roleOf = !banInfo && rawProfile ? rawProfile.role : undefined;
+  const isAdminRole = roleOf === 'admin';
+  const isStaffRole = roleOf === 'admin' || roleOf === 'moderator';
+  useEffect(() => {
+    setSyncScope(authUid && !banInfo ? { uid: authUid, admin: isAdminRole, staff: isStaffRole } : null);
+  }, [authUid, banInfo, isAdminRole, isStaffRole]);
 
   const finishSignIn = async (account: FirebaseUser): Promise<AuthResult> => {
     let profile = getUserByUid(account.uid) ?? null;
@@ -212,6 +270,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const privSnap = await getDoc(doc(db, 'userPrivate', profile.id));
         if (privSnap.exists()) {
           profile = { ...profile, ...(privSnap.data() as Partial<User>) };
+          cols.users.map.set(profile.id, profile);
         }
       } catch {
         /* ignore */
@@ -220,8 +279,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const ban = banMessage(profile);
     if (ban) {
-      await signOut(auth);
-      return { ok: false, error: ban };
+      // Answer 2: keep the banned user signed into Firebase Auth and route them to /appeal.
+      return { ok: true, banned: true };
     }
     return { ok: true };
   };
@@ -437,8 +496,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     <AuthContext.Provider
       value={{
         user,
+        authUid,
+        isBanned: !!banInfo,
+        banInfo,
         isAuthenticated: !!user,
         isAdmin: user?.role === 'admin',
+        isModerator: user?.role === 'moderator',
+        isStaff: user?.role === 'admin' || user?.role === 'moderator',
         isLoading: !authReady,
         openAuthPrompt: (reason) => setAuthPrompt({ open: true, reason }),
         authPrompt,
@@ -471,7 +535,21 @@ export function useAuth() {
   }
   const hydrated = useHydrated();
   return useMemo(
-    () => (hydrated ? context : { ...context, user: null, isAuthenticated: false, isAdmin: false, isLoading: true }),
+    () =>
+      hydrated
+        ? context
+        : {
+            ...context,
+            user: null,
+            authUid: null,
+            isBanned: false,
+            banInfo: null,
+            isAuthenticated: false,
+            isAdmin: false,
+            isModerator: false,
+            isStaff: false,
+            isLoading: true,
+          },
     [hydrated, context]
   );
 }

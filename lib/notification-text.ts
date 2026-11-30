@@ -7,9 +7,10 @@
 import type { AppNotification } from './types';
 import { getComments, getKaraokeById, getUserById } from './storage';
 
-const ADMIN_TYPES: AppNotification['type'][] = ['warning', 'ban', 'report'];
+const ADMIN_TYPES: Array<AppNotification['type']> = ['warning', 'ban', 'report'];
 
-export const isAdminNotification = (n: AppNotification) => ADMIN_TYPES.includes(n.type);
+export const isAdminNotification = (n: AppNotification) =>
+  Boolean(n.kind) || ADMIN_TYPES.includes(n.type);
 
 function quoteOf(n: AppNotification): string {
   if (!n.commentId || !n.karaokeId) return '';
@@ -19,7 +20,11 @@ function quoteOf(n: AppNotification): string {
 }
 
 export function notificationText(n: AppNotification): string {
-  if (isAdminNotification(n)) return n.text;
+  if (n.kind) {
+    if (n.title && n.body) return `${n.title}: ${n.body}`;
+    return n.body || n.title || n.text || 'Новое уведомление';
+  }
+  if (isAdminNotification(n)) return n.text || 'Сообщение модерации';
   const actor = (n.actorId && getUserById(n.actorId)?.name) || n.actorName || 'Кто-то';
   const track = (n.karaokeId && getKaraokeById(n.karaokeId)?.title) || n.karaokeTitle || 'ваш трек';
   switch (n.type) {

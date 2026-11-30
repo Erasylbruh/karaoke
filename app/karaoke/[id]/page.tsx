@@ -36,10 +36,12 @@ import { QUALITY_OPTIONS, getPreferredQuality, setPreferredQuality } from '@/lib
 import type { ExportFormat, VideoQuality } from '@/lib/video-render';
 import CommentsSection from '@/components/karaoke/CommentsSection';
 import PlaylistPicker from '@/components/karaoke/PlaylistPicker';
-import ProjectReportDialog from '@/components/karaoke/ProjectReportDialog';
+import ReportModal from '@/components/moderation/ReportModal';
+import CounterNoticeModal from '@/components/moderation/CounterNoticeModal';
 import Tutorial from '@/components/ui/Tutorial';
 import { useDataVersion } from '@/components/DataProvider';
 import { canReportProject } from '@/lib/project-moderation';
+import { authedFetch } from '@/lib/moderation/client';
 
 /** «Скачать ▾»: pick the video format; the video is made in the background (see DownloadsContext). */
 function DownloadMenu({ onPick, karaokeId }: { onPick: (f: ExportFormat, q: VideoQuality) => void; karaokeId: string }) {
@@ -158,6 +160,18 @@ function KaraokePlayerContent() {
   const [audioSrc, setAudioSrc] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [reportTarget, setReportTarget] = useState<{ projectId: string; reporterId: string } | null>(null);
+  const [copyrightClaims, setCopyrightClaims] = useState<
+    Array<{
+      reportId: string;
+      status: string;
+      claimantName: string;
+      counterNoticeDeadline: string | null;
+      counterNoticeId: string | null;
+      restoreAfter: string | null;
+    }>
+  >([]);
+  const [counterReportId, setCounterReportId] = useState<string | null>(null);
+  const [claimsRefresh, setClaimsRefresh] = useState(0);
   const { startDownload } = useDownloads();
   const [showPlaylists, setShowPlaylists] = useState(false);
   const [following, setFollowing] = useState(false);
@@ -362,6 +376,26 @@ function KaraokePlayerContent() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [karaoke?.id, user?.id]);
 
+  useEffect(() => {
+    if (!karaoke || !user || user.id !== karaoke.authorId || karaoke.visibility !== 'restricted') return;
+    let alive = true;
+    void authedFetch<{
+      items: Array<{
+        reportId: string;
+        status: string;
+        claimantName: string;
+        counterNoticeDeadline: string | null;
+        counterNoticeId: string | null;
+        restoreAfter: string | null;
+      }>;
+    }>(`/api/counter-notices/mine?karaokeId=${encodeURIComponent(karaoke.id)}`).then((res) => {
+      if (alive && res.ok && res.data) setCopyrightClaims(res.data.items);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [karaoke, user, claimsRefresh]);
+
   // A link like /karaoke/{id}#c-{commentId} (from a reply notification) opens the reviews on that comment.
   useEffect(() => {
     if (!karaoke) return;
@@ -537,12 +571,12 @@ function KaraokePlayerContent() {
     return (
       <div style={{ padding: '80px 20px', textAlign: 'center', minHeight: '60vh' }}>
         <h2 style={{ font: '700 24px var(--fd)', marginBottom: '12px' }}>
-          {denied ? 'Караоке недоступно' : 'Загрузка…'}
+          {denied ? 'Материал временно недоступен' : 'Загрузка…'}
         </h2>
         {denied && (
           <>
             <p style={{ color: 'var(--mu)', marginBottom: '24px' }}>
-              Песня удалена, заблокирована или доступна только автору.
+              Трек скрыт правообладателем или модерацией, удалён либо доступен только автору.
             </p>
             <Link href="/" className="bt pr">
               Вернуться в каталог
@@ -591,6 +625,43 @@ function KaraokePlayerContent() {
           </Link>
         ))}
       </div>
+      {karaoke.visibility === 'restricted' && (
+        <div className="stack" style={{ marginTop: 8, gap: 6 }}>
+          <p className="pill dg" style={{ margin: 0, width: 'fit-content' }}>
+            {karaoke.restrictedReason?.startsWith('copyright_claim:')
+              ? 'Ограничен: жалоба на авторские права'
+              : 'Ограничен модератором'}
+          </p>
+          {user?.id === karaoke.authorId &&
+            copyrightClaims
+              .filter((c) => c.status === 'open' || c.status === 'in_review')
+              .map((c) => (
+                <div key={c.reportId} className="sm" style={{ background: 'rgba(255,255,255,0.06)', padding: 10, borderRadius: 10 }}>
+                  <div>Заявитель: <b>{c.claimantName}</b></div>
+                  {c.counterNoticeId ? (
+                    <div className="mu">
+                      Встречное заявление на рассмотрении
+                      {c.restoreAfter ? ` (автовозврат после ${new Date(c.restoreAfter).toLocaleDateString('ru-RU')})` : ''}.
+                    </div>
+                  ) : (
+                    <>
+                      {c.counterNoticeDeadline && (
+                        <div className="mu">Срок встречного заявления: до {new Date(c.counterNoticeDeadline).toLocaleDateString('ru-RU')}</div>
+                      )}
+                      <button
+                        type="button"
+                        className="bt sm pr"
+                        style={{ marginTop: 6 }}
+                        onClick={() => setCounterReportId(c.reportId)}
+                      >
+                        Подать встречное заявление
+                      </button>
+                    </>
+                  )}
+                </div>
+              ))}
+        </div>
+      )}
       {!user && (
         <p className="sm" style={{ opacity: 0.8 }}>
           {guestLeft > 0
@@ -616,7 +687,11 @@ function KaraokePlayerContent() {
           </span>
         </button>
 
-        <DownloadMenu onPick={handleOpenDownload} karaokeId={karaoke.id} />
+        {karaoke.visibility !== 'restricted' ? (
+          <DownloadMenu onPick={handleOpenDownload} karaokeId={karaoke.id} />
+        ) : (
+          <span className="mu sm" title="Скачивание и экспорт отключены на время ограничения">Скачивание отключено</span>
+        )}
 
         <button className="bt" aria-pressed={inPlaylist} onClick={handlePlaylist}>
           {inPlaylist ? <ListCheck size={16} aria-hidden="true" /> : <ListPlus size={16} aria-hidden="true" />}
@@ -835,11 +910,13 @@ function KaraokePlayerContent() {
           <CommentsSection karaokeId={karaoke.id} trackAuthorId={karaoke.authorId} highlightId={highlightId} />
         </dialog>
         {user && reportTarget?.projectId === karaoke.id && reportTarget.reporterId === user.id && (
-          <ProjectReportDialog key={karaoke.id} project={karaoke} reporterId={user.id}
-            onClose={() => setReportTarget(null)} onSent={() => {
-              setReportTarget(null);
-              showToast('Жалоба отправлена модераторам');
-            }} />
+          <ReportModal
+            targetType="karaoke"
+            targetId={karaoke.id}
+            targetLabel={karaoke.title}
+            onClose={() => setReportTarget(null)}
+            onSent={() => showToast('Жалоба отправлена модераторам')}
+          />
         )}
       </section>
 
@@ -849,6 +926,18 @@ function KaraokePlayerContent() {
 
       {showPlaylists && (
         <PlaylistPicker karaokeId={karaoke.id} onClose={() => setShowPlaylists(false)} onChange={showToast} />
+      )}
+      {counterReportId && (
+        <CounterNoticeModal
+          reportId={counterReportId}
+          trackTitle={karaoke.title}
+          onClose={() => setCounterReportId(null)}
+          onSubmitted={() => {
+            setCounterReportId(null);
+            setClaimsRefresh((n) => n + 1);
+            showToast('Встречное заявление отправлено.');
+          }}
+        />
       )}
     </>
   );

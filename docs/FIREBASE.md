@@ -67,3 +67,19 @@ firebase deploy --only firestore:rules
 ## Хостинг
 
 Сайт деплоится на Vercel, Firebase используется только как бэкенд. Инструкция: [DEPLOY.md](DEPLOY.md).
+
+## Модерация, авторские права и апелляции
+
+К схеме Firestore добавлены коллекции `reports`, `counterNotices`, `appeals`, `moderationLog` (append-only) и `blockedAudioHashes` (чтение/запись с клиента запрещены). Детальная схема, жизненный цикл и правила ролей описаны в [docs/MODERATION.md](MODERATION.md).
+
+Деплой обновлённых правил и композитных индексов (`firestore.indexes.json`):
+
+```bash
+npx firebase deploy --only firestore:rules,firestore:indexes
+```
+
+Локальная проверка правил безопасности выполняется против эмулятора Firestore:
+
+```bash
+npm run test:rules
+```

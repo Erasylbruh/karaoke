@@ -25,12 +25,12 @@ export default function LoginPage() {
 
   const [busy, setBusy] = useState(false);
 
-  const run = async (p: Promise<{ ok: true } | { ok: false; error: string }>) => {
+  const run = async (p: Promise<{ ok: true; banned?: boolean } | { ok: false; error: string }>) => {
     setBusy(true);
     setError('');
     const res = await p;
     setBusy(false);
-    if (res.ok) router.push('/');
+    if (res.ok) router.push(res.banned ? '/appeal' : '/');
     else setError(res.error);
   };
 

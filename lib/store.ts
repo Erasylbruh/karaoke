@@ -158,7 +158,10 @@ const PUBLIC_SOURCES: Array<{ col: Col<Doc>; source: () => Query }> = [
     source: () => query(collection(db, 'karaokes'), where('status', '==', 'active'), where('visibility', '==', 'public')),
   },
   { col: cols.users as Col<Doc>, source: () => collection(db, 'users') },
-  { col: cols.comments as Col<Doc>, source: () => collection(db, 'comments') },
+  {
+    col: cols.comments as Col<Doc>,
+    source: () => query(collection(db, 'comments'), where('visibility', '==', 'public')),
+  },
   { col: cols.playlists as Col<Doc>, source: () => collection(db, 'playlists') },
   { col: cols.follows as Col<Doc>, source: () => collection(db, 'follows') },
   { col: cols.config as Col<Doc>, source: () => collection(db, 'config') },
@@ -251,10 +254,11 @@ let scopedUnsubs: (() => void)[] = [];
 
 /**
  * Switches the personal listeners to the signed-in person (null = signed out). Each one asks only
- * for that person's documents; admins also get all tracks and every profile's private data.
+ * for that person's documents; staff (moderators and admins) also get all tracks and private profiles.
  */
-export function setSyncScope(scope: { uid: string; admin: boolean } | null) {
-  const key = scope ? `${scope.uid}|${scope.admin}` : '';
+export function setSyncScope(scope: { uid: string; admin: boolean; staff?: boolean } | null) {
+  const isStaff = !!(scope?.staff ?? scope?.admin);
+  const key = scope ? `${scope.uid}|${isStaff}` : '';
   if (key === scopeKey) return;
   scopeKey = key;
   scopedUnsubs.forEach((u) => u());
@@ -262,17 +266,17 @@ export function setSyncScope(scope: { uid: string; admin: boolean } | null) {
   PERSONAL.forEach((c) => c.clear());
   emitStore();
   if (!scope) return;
-  const { uid, admin } = scope;
+  const { uid } = scope;
   const mine = (c: Col<Doc>, field: string) => mirror(c, query(collection(db, c.name), where(field, '==', uid)));
   scopedUnsubs = [
-    admin
+    isStaff
       ? mirror(cols.scopedKaraokes as Col<Doc>, collection(db, 'karaokes'))
       : mine(cols.scopedKaraokes as Col<Doc>, 'authorId'),
     mine(cols.notifications as Col<Doc>, 'userId'),
     mine(cols.downloads as Col<Doc>, 'userId'),
     mine(cols.events as Col<Doc>, 'authorId'),
     mirror(cols.likes as Col<Doc>, doc(db, 'likes', uid)),
-    admin
+    isStaff
       ? mirror(cols.userPrivate as Col<Doc>, collection(db, 'userPrivate'))
       : mirror(cols.userPrivate as Col<Doc>, doc(db, 'userPrivate', uid)),
   ];

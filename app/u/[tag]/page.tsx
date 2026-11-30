@@ -25,6 +25,7 @@ import { useDataVersion } from '@/components/DataProvider';
 import KaraokeTile from '@/components/karaoke/KaraokeTile';
 import Tabs from '@/components/ui/Tabs';
 import Tutorial from '@/components/ui/Tutorial';
+import ReportModal from '@/components/moderation/ReportModal';
 
 type Tab = 'karaoke' | 'playlists' | 'about';
 
@@ -37,11 +38,13 @@ export default function PublicProfilePage() {
   const [tab, setTab] = useState<Tab>('karaoke');
   const [openList, setOpenList] = useState<string | null>(null);
   const [newName, setNewName] = useState('');
+  const [reportingUser, setReportingUser] = useState(false);
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const profile = useMemo(() => getUserByUsername(tag) ?? null, [tag, version]);
+  const isOwner = !!profile && me?.id === profile.id;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const tracks = useMemo(() => (profile ? getKaraokesByAuthor(profile.id, { publicOnly: true }) : []), [profile, version]);
+  const tracks = useMemo(() => (profile ? getKaraokesByAuthor(profile.id, { publicOnly: true, includeRestricted: isOwner }) : []), [profile, isOwner, version]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const playlists = useMemo(() => (profile ? getPlaylists(profile.id) : []), [profile, version]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -59,7 +62,6 @@ export default function PublicProfilePage() {
     );
   }
 
-  const isOwner = me?.id === profile.id;
   const c = profile.contacts || {};
   const visibleEmail = c.showEmail ? c.email : undefined;
   const hasContacts = !!(c.discord || c.social || visibleEmail);
@@ -101,9 +103,21 @@ export default function PublicProfilePage() {
         {isOwner ? (
           <Link href="/studio/settings" className="bt">Редактировать в студии</Link>
         ) : (
-          <button className={`bt ${following ? '' : 'pr'}`} onClick={handleFollow} aria-pressed={following}>
-            {following ? 'Вы подписаны' : 'Подписаться'}
-          </button>
+          <div className="row">
+            <button className={`bt ${following ? '' : 'pr'}`} onClick={handleFollow} aria-pressed={following}>
+              {following ? 'Вы подписаны' : 'Подписаться'}
+            </button>
+            <button
+              type="button"
+              className="bt gh"
+              onClick={() => {
+                if (!me) openAuthPrompt('Чтобы пожаловаться на пользователя, войдите в аккаунт.');
+                else setReportingUser(true);
+              }}
+            >
+              Пожаловаться
+            </button>
+          </div>
         )}
       </div>
 
@@ -115,7 +129,19 @@ export default function PublicProfilePage() {
         ) : (
           <div className="gr" style={{ padding: 0 }}>
             {tracks.map((k) => (
-              <KaraokeTile key={k.id} karaoke={k} badge={k.isFeatured ? 'Рекомендовано' : undefined} />
+              <KaraokeTile
+                key={k.id}
+                karaoke={k}
+                badge={
+                  k.visibility === 'restricted'
+                    ? k.restrictedReason?.startsWith('copyright_claim:')
+                      ? 'Ограничен: жалоба на авторские права'
+                      : 'Ограничен'
+                    : k.isFeatured
+                      ? 'Рекомендовано'
+                      : undefined
+                }
+              />
             ))}
           </div>
         ))}
@@ -231,6 +257,14 @@ export default function PublicProfilePage() {
             </p>
           )}
         </div>
+      )}
+      {reportingUser && (
+        <ReportModal
+          targetType="user"
+          targetId={profile.id}
+          targetLabel={`@${profile.username} (${profile.name})`}
+          onClose={() => setReportingUser(false)}
+        />
       )}
     </div>
   );

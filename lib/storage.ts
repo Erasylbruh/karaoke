@@ -19,6 +19,9 @@ import {
 } from './types';
 import { cols, Col, createOnce, fetchSingleKaraoke, emitStore } from './store';
 import { uploadPublicFile } from './blob-store';
+import { DAY_MS, STRIKE_EXPIRY_DAYS } from './moderation/status';
+import { toMillis } from './moderation/time';
+import type { CopyrightStrike } from './moderation/types';
 
 const LOCAL_KEYS = {
   GUEST: 'karaokecraft_v2_guest',
@@ -141,15 +144,28 @@ export async function fetchKaraokeById(id: string): Promise<Karaoke | undefined>
 }
 
 export function canViewKaraoke(k: Karaoke, viewer: User | null): boolean {
-  if (viewer?.role === 'admin') return true;
+  const isStaff = viewer?.role === 'admin' || viewer?.role === 'moderator';
+  if (isStaff) return true;
+  if (k.status === 'deleted' || k.visibility === 'removed') return false;
+  if (k.visibility === 'restricted' || k.status === 'blocked') return viewer?.id === k.authorId;
   if (k.status !== 'active') return false;
   if (k.visibility === 'private') return viewer?.id === k.authorId;
   return true; // public and unlisted (by link)
 }
 
-export function getKaraokesByAuthor(authorId: string, opts: { publicOnly?: boolean } = {}): Karaoke[] {
-  const all = getKaraokes().filter((k) => k.authorId === authorId && k.status !== 'deleted');
-  return opts.publicOnly ? all.filter((k) => k.status === 'active' && k.visibility === 'public') : all;
+export function getKaraokesByAuthor(
+  authorId: string,
+  opts: { publicOnly?: boolean; includeRestricted?: boolean } = {}
+): Karaoke[] {
+  const all = getKaraokes().filter((k) => k.authorId === authorId && k.status !== 'deleted' && k.visibility !== 'removed');
+  if (opts.publicOnly) {
+    return all.filter(
+      (k) =>
+        (k.status === 'active' && k.visibility === 'public') ||
+        (opts.includeRestricted && k.visibility === 'restricted')
+    );
+  }
+  return all;
 }
 
 export function getKaraokesByArtist(slug: string): Karaoke[] {
@@ -220,6 +236,17 @@ function incrementKaraokeField(id: string, field: keyof Karaoke & string, by = 1
     K.increment(id, field, by);
     K.map.delete(id);
   }
+}
+
+export function applyLocalKaraokeVisibility(id: string, visibility: Visibility) {
+  const cur = rawKaraoke(id);
+  if (!cur) return;
+  const next = { ...cur, visibility };
+  if (KS.map.has(id)) KS.map.set(id, next);
+  if (KD.has(id)) KD.set(id, next);
+  if (next.status === 'active' && next.visibility === 'public') K.map.set(id, next);
+  else K.map.delete(id);
+  emitStore();
 }
 
 export function setKaraokeVisibility(id: string, visibility: Visibility) {
@@ -300,7 +327,7 @@ export function notify(
 export function getNotifications(userId: string): AppNotification[] {
   return NT.all()
     .filter((n) => n.userId === userId)
-    .sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt));
+    .sort((a, b) => (toMillis(b.createdAt) ?? 0) - (toMillis(a.createdAt) ?? 0));
 }
 
 export function markNotificationsRead(userId: string) {
@@ -406,35 +433,36 @@ export function hasUserLiked(karaokeId: string, userId?: string): boolean {
 
 export function getComments(karaokeId: string): Comment[] {
   return CM.all()
-    .filter((c) => c.karaokeId === karaokeId)
+    .filter((c) => c.karaokeId === karaokeId && (c.visibility ?? 'public') !== 'removed')
     .sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt));
 }
 
 export function addComment(comment: Comment): Comment {
-  void CM.set(comment).catch(() => undefined);
-  registerInteraction(comment.karaokeId, comment.userId, 'comment');
-  const k = rawKaraoke(comment.karaokeId);
-  const parent = comment.parentId ? CM.get(comment.parentId) : undefined;
+  const withVisibility: Comment = { ...comment, visibility: comment.visibility ?? 'public' };
+  void CM.set(withVisibility).catch(() => undefined);
+  registerInteraction(withVisibility.karaokeId, withVisibility.userId, 'comment');
+  const k = rawKaraoke(withVisibility.karaokeId);
+  const parent = withVisibility.parentId ? CM.get(withVisibility.parentId) : undefined;
   if (parent) {
-    const quote = comment.content.length > 80 ? comment.content.slice(0, 80) + '…' : comment.content;
-    notify(parent.userId, 'reply', `${comment.userName} ответил(а) на ваш отзыв: «${quote}»`, {
-      actorId: comment.userId,
-      actorName: comment.userName,
-      karaokeId: comment.karaokeId,
+    const quote = withVisibility.content.length > 80 ? withVisibility.content.slice(0, 80) + '…' : withVisibility.content;
+    notify(parent.userId, 'reply', `${withVisibility.userName} ответил(а) на ваш отзыв: «${quote}»`, {
+      actorId: withVisibility.userId,
+      actorName: withVisibility.userName,
+      karaokeId: withVisibility.karaokeId,
       karaokeTitle: k?.title,
-      commentId: comment.id,
+      commentId: withVisibility.id,
     });
   }
   if (k && k.authorId !== parent?.userId) {
-    notify(k.authorId, 'comment', `${comment.userName} оставил(а) отзыв о «${k.title}»`, {
-      actorId: comment.userId,
-      actorName: comment.userName,
-      karaokeId: comment.karaokeId,
+    notify(k.authorId, 'comment', `${withVisibility.userName} оставил(а) отзыв о «${k.title}»`, {
+      actorId: withVisibility.userId,
+      actorName: withVisibility.userName,
+      karaokeId: withVisibility.karaokeId,
       karaokeTitle: k.title,
-      commentId: comment.id,
+      commentId: withVisibility.id,
     });
   }
-  return comment;
+  return withVisibility;
 }
 
 export function togglePinComment(id: string) {
@@ -598,12 +626,46 @@ function pickPrivate(u: User): Partial<User> {
 }
 
 export function effectiveStatus(u: User): UserStatus {
+  if (u.banned === true) {
+    const untilMs = toMillis(u.bannedUntil);
+    if (untilMs === null) return 'banned_perm';
+    return untilMs > Date.now() ? 'banned_temp' : 'active';
+  }
   const s = u.status ?? 'active';
   if (s === 'banned_temp' && u.banUntil && new Date(u.banUntil).getTime() <= Date.now()) return 'active';
   return s;
 }
 
-export function updateUserRole(id: string, newRole: 'user' | 'admin'): User | null {
+export function isUserBanned(u: User | null | undefined, nowMs = Date.now()): boolean {
+  if (!u) return false;
+  if (u.banned === true) {
+    const untilMs = toMillis(u.bannedUntil);
+    return untilMs === null || untilMs > nowMs;
+  }
+  const s = u.status ?? 'active';
+  if (s === 'banned_perm') return true;
+  if (s === 'banned_temp') {
+    const ms = u.banUntilMs ?? (u.banUntil ? Date.parse(u.banUntil) : Number.MAX_SAFE_INTEGER);
+    return ms > nowMs;
+  }
+  return false;
+}
+
+export function activeRestrictionUntilMs(u: User | null | undefined, scope: 'upload' | 'review', nowMs = Date.now()): number | null {
+  const untilMs = toMillis(u?.restrictions?.[scope]);
+  return untilMs !== null && untilMs > nowMs ? untilMs : null;
+}
+
+export function activeCopyrightStrikes(u: User | null | undefined, nowMs = Date.now()): CopyrightStrike[] {
+  const cutoff = nowMs - STRIKE_EXPIRY_DAYS * DAY_MS;
+  return (u?.copyrightStrikes ?? []).filter((s) => {
+    if (s.revokedAt !== null && s.revokedAt !== undefined) return false;
+    const ms = toMillis(s.createdAt);
+    return ms !== null && ms > cutoff;
+  });
+}
+
+export function updateUserRole(id: string, newRole: User['role']): User | null {
   return U.patch(id, { role: newRole }) ?? null;
 }
 

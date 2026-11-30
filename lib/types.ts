@@ -1,3 +1,11 @@
+import type {
+  ModerationNotificationKind,
+  SocialNotificationType,
+  LEGACY_MODERATION_NOTIFICATION_TYPES,
+} from './moderation/status';
+import type { CopyrightStrike, UserRestrictions } from './moderation/types';
+import type { TimestampLike } from './moderation/time';
+
 export interface LyricLine {
   id: string;
   time: number; // start, in seconds
@@ -57,9 +65,11 @@ export interface KaraokeStyle {
   coverImage?: string;
 }
 
-/** public: in catalog; unlisted: only by link; private: author only */
-export type Visibility = 'public' | 'unlisted' | 'private';
+/** public: in catalog; unlisted: only by link; private: author only; restricted/removed: moderation states */
+export type Visibility = 'public' | 'unlisted' | 'private' | 'restricted' | 'removed';
+export type KaraokeBaseVisibility = 'public' | 'unlisted' | 'private';
 export type KaraokeStatus = 'active' | 'blocked' | 'deleted';
+export type CommentVisibility = 'public' | 'removed';
 
 export interface Karaoke {
   id: string;
@@ -82,6 +92,10 @@ export interface Karaoke {
   recommendationScore: number;
   isFeatured?: boolean;
   visibility: Visibility;
+  /** Preserved original visibility before restriction (restored on unban / appeal / copyright dismissal). */
+  visibilityBeforeRestriction?: KaraokeBaseVisibility | null;
+  restrictedReason?: string | null;
+  audioSha256?: string | null;
   status: KaraokeStatus;
   createdAt: string;        // ISO date string
 }
@@ -98,9 +112,13 @@ export interface Comment {
   parentId?: string;
   /** Pinned by the track author or an admin; shown first. */
   pinned?: boolean;
+  /** Default treated as 'public' when missing on legacy documents. */
+  visibility?: CommentVisibility;
+  /** True when hidden automatically because the author was banned. */
+  hiddenByBan?: boolean;
 }
 
-export type UserRole = 'user' | 'admin';
+export type UserRole = 'user' | 'moderator' | 'admin';
 export type UserStatus = 'active' | 'warned' | 'banned_temp' | 'banned_perm';
 
 export interface UserContacts {
@@ -126,11 +144,17 @@ export interface User {
   contacts?: UserContacts;
   role: UserRole;
   status?: UserStatus;
+  banned?: boolean;
+  bannedUntil?: TimestampLike | null;
+  bannedBy?: string | null;
+  bannedByRole?: UserRole | null;
+  restrictions?: UserRestrictions;
+  copyrightStrikes?: CopyrightStrike[];
   warnings?: number;
   banUntil?: string;
   /** Epoch milliseconds matching `banUntil`, so Firestore rules can check temporary ban expiry. */
   banUntilMs?: number;
-  banReason?: string;
+  banReason?: string | null;
   /** Pages whose walkthrough this person has already seen (synced across devices). */
   seenTutorials?: string[];
   /** Private (userPrivate/{id}): version of the terms and privacy policy accepted (lib/legal.ts) and when. */
@@ -149,22 +173,28 @@ export interface Playlist {
 
 export type InteractionType = 'listen' | 'finish' | 'like' | 'playlist' | 'comment' | 'share';
 
-/** `report`: an admin's answer to a complaint the person filed. */
-export type NotificationType = 'like' | 'comment' | 'reply' | 'playlist' | 'follow' | 'download' | 'warning' | 'ban' | 'report';
+export type LegacyModerationNotificationType = (typeof LEGACY_MODERATION_NOTIFICATION_TYPES)[number];
+export type NotificationType = SocialNotificationType | LegacyModerationNotificationType;
 
 export interface AppNotification {
   id: string;
   /** Recipient */
   userId: string;
-  type: NotificationType;
+  /** Legacy social/moderation type (optional on new server moderation notifications that use `kind`). */
+  type?: NotificationType;
+  /** Server-generated moderation notification kind (section 1.5). */
+  kind?: ModerationNotificationKind;
+  title?: string;
+  body?: string;
+  relatedId?: string | null;
   actorId?: string;
   actorName?: string;
   karaokeId?: string;
   karaokeTitle?: string;
   /** Review the notification points to (opened via /karaoke/{id}#c-{commentId}). */
   commentId?: string;
-  text: string;
-  createdAt: string;
+  text?: string;
+  createdAt: TimestampLike | string;
   read: boolean;
 }
 

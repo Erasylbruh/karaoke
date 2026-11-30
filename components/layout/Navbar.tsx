@@ -26,7 +26,7 @@ const menuItem: React.CSSProperties = {
 
 export default function Navbar() {
   const pathname = usePathname();
-  const { user, isAdmin, logout } = useAuth();
+  const { user, isAdmin, isModerator, isStaff, logout } = useAuth();
   const [openOnPath, setOpenOnPath] = useState<string | null>(null);
   const showDropdown = openOnPath === pathname;
   const setShowDropdown = (open: boolean) => setOpenOnPath(open ? pathname : null);
@@ -101,6 +101,7 @@ export default function Navbar() {
                 <div style={{ fontWeight: 600, fontSize: '13px' }}>{user.name}</div>
                 <div style={{ color: 'var(--mu)', fontSize: '12px' }}>@{user.username}</div>
                 {isAdmin && <span className="pill ac" style={{ marginTop: 6 }}>Администратор</span>}
+                {!isAdmin && isModerator && <span className="pill ac" style={{ marginTop: 6 }}>Модератор</span>}
               </div>
 
               <Link href={`/u/${user.username}`} style={menuItem} role="menuitem">
@@ -111,8 +112,8 @@ export default function Navbar() {
                 <LayoutDashboard style={{ width: 15, height: 15, color: 'var(--ac)' }} />
                 Creator Studio
               </Link>
-              {isAdmin && (
-                <Link href="/admin" style={menuItem} role="menuitem">
+              {isStaff && (
+                <Link href="/admin/reports" style={menuItem} role="menuitem">
                   <ShieldCheck style={{ width: 15, height: 15, color: 'var(--ac)' }} />
                   Панель модерации
                 </Link>

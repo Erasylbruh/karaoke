@@ -19,7 +19,7 @@ export default function StudioOverview() {
     () =>
       user
         ? getKaraokesByAuthor(user.id)
-            .filter((k) => k.status === 'active')
+            .filter((k) => k.status === 'active' && k.visibility !== 'removed')
             .sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt))
             .slice(0, 5)
         : [],

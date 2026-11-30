@@ -6,8 +6,9 @@ import { useAuth } from '@/context/AuthContext';
 import { useDataVersion } from '@/components/DataProvider';
 import ProjectWarningDialog from '@/components/admin/ProjectWarningDialog';
 import { Karaoke } from '@/lib/types';
-import { getKaraokes, blockKaraoke, restoreKaraoke, softDeleteKaraoke, deleteKaraoke, getAuthor, RECOMMEND_THRESHOLD, hasInlineCover, moveCoverToStorage } from '@/lib/storage';
+import { getKaraokes, deleteKaraoke, getAuthor, RECOMMEND_THRESHOLD, hasInlineCover, moveCoverToStorage } from '@/lib/storage';
 import { deleteTrackFiles } from '@/lib/track-files';
+import { authedFetch } from '@/lib/moderation/client';
 import Tabs from '@/components/ui/Tabs';
 import ActionMenu from '@/components/ui/ActionMenu';
 
@@ -40,18 +41,26 @@ export default function AdminTracks() {
   const count = (s: Tab) => items.filter((k) => k.status === s).length;
   const inline = items.filter(hasInlineCover);
 
-  /**
-   * Removes the track for good together with its audio, cover and font in storage. Used for
-   * confirmed copyright complaints: a blocked track's files would otherwise stay downloadable by URL.
-   */
-  /** Copyright takedown that keeps the record: the track is blocked and its files leave storage. */
+  const runTrackAction = async (k: Karaoke, action: 'restrict_content' | 'remove_content' | 'restore_content', note: string) => {
+    const res = await authedFetch('/api/admin/moderation/action', {
+      method: 'POST',
+      body: JSON.stringify({ targetType: 'karaoke', targetId: k.id, action, note }),
+    });
+    if (!res.ok) {
+      setNotice(res.error || 'Не удалось выполнить действие.');
+      return false;
+    }
+    return true;
+  };
+
+  /** Copyright takedown that keeps the record: the track is removed and its files leave storage. */
   const blockAndRemoveFiles = async (k: Karaoke) => {
-    if (!window.confirm(`Заблокировать «${k.title}» и удалить его аудио, обложку и шрифт из хранилища? Файлы восстановить будет нельзя.`)) return;
+    if (!window.confirm(`Удалить «${k.title}» модерацией и удалить его аудио, обложку и шрифт из хранилища? Файлы восстановить будет нельзя.`)) return;
     setNotice('');
-    blockKaraoke(k.id);
+    if (!(await runTrackAction(k, 'remove_content', 'Удалено модератором с очисткой файлов'))) return;
     try {
       const files = await deleteTrackFiles(k);
-      setNotice(`«${k.title}» заблокирован, файлов удалено: ${files}.`);
+      setNotice(`«${k.title}» скрыт/удалён, файлов удалено: ${files}.`);
     } catch (e) {
       setNotice(
         `«${k.title}» заблокирован, но файлы удалить не удалось (${e instanceof Error ? e.message : e}). ` +
@@ -157,7 +166,7 @@ export default function AdminTracks() {
                       {a.username ? <Link href={`/u/${a.username}`} className="lk">{a.name}</Link> : a.name}
                       {a.username && <div className="mu sm">@{a.username}</div>}
                     </td>
-                    <td className="sm">{{ public: 'Публично', unlisted: 'По ссылке', private: 'Только автор' }[k.visibility]}</td>
+                    <td className="sm">{{ public: 'Публично', unlisted: 'По ссылке', private: 'Только автор', restricted: 'Ограничен', removed: 'Удалён' }[k.visibility]}</td>
                     <td>
                       {k.recommendationScore}
                       {k.recommendationScore >= RECOMMEND_THRESHOLD && <span className="pill ok" style={{ marginLeft: 6 }}>рекоменд.</span>}
@@ -175,12 +184,12 @@ export default function AdminTracks() {
                         <ActionMenu
                           items={tab === 'active'
                             ? [
-                                { label: 'Заблокировать', danger: true, onSelect: () => blockKaraoke(k.id) },
+                                { label: 'Ограничить доступ', danger: true, onSelect: () => void runTrackAction(k, 'restrict_content', 'Ограничено модератором').then((ok) => ok && setNotice(`«${k.title}» ограничен.`)) },
                                 { label: 'Заблокировать и удалить файлы', danger: true, onSelect: () => void blockAndRemoveFiles(k) },
-                                { label: 'Удалить', onSelect: () => { if (window.confirm(`Удалить «${k.title}»?`)) softDeleteKaraoke(k.id); } },
+                                { label: 'Удалить (модерация)', danger: true, onSelect: () => { if (window.confirm(`Удалить «${k.title}»?`)) void runTrackAction(k, 'remove_content', 'Удалено модератором').then((ok) => ok && setNotice(`«${k.title}» удалён.`)); } },
                               ]
                             : [
-                                { label: 'Восстановить', onSelect: () => restoreKaraoke(k.id) },
+                                { label: 'Восстановить', onSelect: () => void runTrackAction(k, 'restore_content', 'Восстановлено модератором').then((ok) => ok && setNotice(`«${k.title}» восстановлен.`)) },
                                 { label: 'Удалить навсегда с файлами', danger: true, onSelect: () => void purge(k) },
                               ]}
                         />

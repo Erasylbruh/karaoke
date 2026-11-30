@@ -1,21 +1,25 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { useDataVersion } from '@/components/DataProvider';
-import { getKaraokesByAuthor, setKaraokeVisibility, softDeleteKaraoke } from '@/lib/storage';
+import { getKaraokesByAuthor, softDeleteKaraoke, applyLocalKaraokeVisibility } from '@/lib/storage';
 import { deleteTrackFiles } from '@/lib/track-files';
-import { Karaoke, Visibility } from '@/lib/types';
+import { authedFetch, syncDeletedTarget } from '@/lib/moderation/client';
+import { Karaoke, KaraokeBaseVisibility, Visibility } from '@/lib/types';
 import Tabs from '@/components/ui/Tabs';
+import CounterNoticeModal from '@/components/moderation/CounterNoticeModal';
 
-type Tab = 'all' | Visibility;
+type Tab = 'all' | KaraokeBaseVisibility | 'restricted';
 
 const VIS_LABEL: Record<Visibility, string> = {
   public: 'Опубликовано',
   unlisted: 'По ссылке',
   private: 'Только я',
+  restricted: 'Ограничено',
+  removed: 'Удалено',
 };
 
 export default function StudioContent() {
@@ -25,11 +29,28 @@ export default function StudioContent() {
   const [tab, setTab] = useState<Tab>('all');
   const [copied, setCopied] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
+  const [claims, setClaims] = useState<Array<{ reportId: string; targetId: string; status: string; counterNoticeId: string | null; counterNoticeDeadline: string | null }>>([]);
+  const [claimsTick, setClaimsTick] = useState(0);
+  const [counterTarget, setCounterTarget] = useState<{ reportId: string; title: string } | null>(null);
+
+  useEffect(() => {
+    if (!user) return;
+    let alive = true;
+    void authedFetch<{ items: Array<{ reportId: string; targetId: string; status: string; counterNoticeId: string | null; counterNoticeDeadline: string | null }> }>(
+      '/api/counter-notices/mine'
+    ).then((res) => {
+      if (alive && res.ok && res.data) setClaims(res.data.items);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [user, claimsTick]);
 
   /** Deleting a track also removes its audio, cover and font from storage, so they are not left downloadable by URL. */
   const removeTrack = (k: Karaoke) => {
     if (!window.confirm(`Удалить «${k.title}»? Аудио, обложка и шрифт трека будут удалены из хранилища без возможности восстановления.`)) return;
     softDeleteKaraoke(k.id);
+    void syncDeletedTarget('karaoke', k.id);
     setNotice('');
     deleteTrackFiles(k).catch((e) => {
       console.warn('[studio] could not delete track files', e);
@@ -37,13 +58,26 @@ export default function StudioContent() {
     });
   };
 
+  const changeVisibility = async (k: Karaoke, next: KaraokeBaseVisibility) => {
+    setNotice('');
+    const res = await authedFetch('/api/karaokes/visibility', {
+      method: 'POST',
+      body: JSON.stringify({ karaokeId: k.id, visibility: next }),
+    });
+    if (!res.ok) {
+      setNotice(res.error || 'Не удалось изменить доступ.');
+      return;
+    }
+    applyLocalKaraokeVisibility(k.id, next);
+  };
+
   const items = useMemo(
-    () => (user ? getKaraokesByAuthor(user.id).filter((k) => k.status !== 'deleted') : []),
+    () => (user ? getKaraokesByAuthor(user.id).filter((k) => k.status !== 'deleted' && k.visibility !== 'removed') : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [user, version]
   );
 
-  const count = (v: Visibility) => items.filter((k) => k.visibility === v).length;
+  const count = (v: Tab) => items.filter((k) => k.visibility === v).length;
   const shown = tab === 'all' ? items : items.filter((k) => k.visibility === tab);
 
   const copyLink = (id: string) => {
@@ -91,19 +125,54 @@ export default function StudioContent() {
                     <Link href={`/edit/${encodeURIComponent(k.id)}`} className="lk"><b>{k.title}</b></Link>
                     <div className="mu sm">{k.artist}</div>
                     {k.status === 'blocked' && <span className="pill dg">Заблокировано модератором</span>}
+                    {k.visibility === 'restricted' && (
+                      <div style={{ marginTop: 4 }}>
+                        <span className="pill dg">
+                          {k.restrictedReason?.startsWith('copyright_claim:')
+                            ? 'Ограничен: жалоба на авторские права'
+                            : 'Ограничен модератором'}
+                        </span>
+                        {(() => {
+                          const activeClaim = claims.find(
+                            (c) => c.targetId === k.id && (c.status === 'open' || c.status === 'in_review') && !c.counterNoticeId
+                          );
+                          if (activeClaim) {
+                            return (
+                              <button
+                                type="button"
+                                className="lk sm"
+                                style={{ marginLeft: 8, color: 'var(--ac)' }}
+                                onClick={() => setCounterTarget({ reportId: activeClaim.reportId, title: k.title })}
+                              >
+                                Подать встречное заявление
+                              </button>
+                            );
+                          }
+                          return (
+                            <Link href="/appeal" className="lk sm" style={{ marginLeft: 8 }}>
+                              Оспорить в апелляциях
+                            </Link>
+                          );
+                        })()}
+                      </div>
+                    )}
                   </td>
                   <td>
-                    <select
-                      className="in"
-                      style={{ width: 'auto', padding: '6px 10px' }}
-                      value={k.visibility}
-                      aria-label={`Доступ к «${k.title}»`}
-                      onChange={(e) => setKaraokeVisibility(k.id, e.target.value as Visibility)}
-                    >
-                      {(Object.keys(VIS_LABEL) as Visibility[]).map((v) => (
-                        <option key={v} value={v}>{VIS_LABEL[v]}</option>
-                      ))}
-                    </select>
+                    {k.visibility === 'restricted' || k.visibility === 'removed' ? (
+                      <span className="mu sm">{VIS_LABEL[k.visibility]}</span>
+                    ) : (
+                      <select
+                        className="in"
+                        style={{ width: 'auto', padding: '6px 10px' }}
+                        value={k.visibility}
+                        aria-label={`Доступ к «${k.title}»`}
+                        onChange={(e) => void changeVisibility(k, e.target.value as KaraokeBaseVisibility)}
+                      >
+                        {(['public', 'unlisted', 'private'] as KaraokeBaseVisibility[]).map((v) => (
+                          <option key={v} value={v}>{VIS_LABEL[v]}</option>
+                        ))}
+                      </select>
+                    )}
                   </td>
                   <td>{k.viewsCount.toLocaleString('ru-RU')}</td>
                   <td>{k.likesCount.toLocaleString('ru-RU')}</td>
@@ -125,6 +194,18 @@ export default function StudioContent() {
             </tbody>
           </table>
         </div>
+      )}
+      {counterTarget && (
+        <CounterNoticeModal
+          reportId={counterTarget.reportId}
+          trackTitle={counterTarget.title}
+          onClose={() => setCounterTarget(null)}
+          onSubmitted={() => {
+            setCounterTarget(null);
+            setClaimsTick((n) => n + 1);
+            setNotice('Встречное заявление отправлено.');
+          }}
+        />
       )}
     </>
   );

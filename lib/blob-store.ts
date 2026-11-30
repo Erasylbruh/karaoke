@@ -80,13 +80,31 @@ function publicKeyHeaders(): Record<string, string> {
 
 type SignResult = { kind: 'ok'; uploadUrl: string; publicUrl: string } | { kind: 'unconfigured' } | { kind: 'error'; error: Error };
 
-async function requestSignedUpload(folder: string, mimeType: string, size: number, idToken: string): Promise<SignResult> {
+async function computeSha256Hex(file: Blob): Promise<string | undefined> {
+  if (typeof crypto === 'undefined' || !crypto.subtle) return undefined;
+  try {
+    const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  } catch {
+    return undefined;
+  }
+}
+
+async function requestSignedUpload(
+  folder: string,
+  mimeType: string,
+  size: number,
+  idToken: string,
+  sha256?: string
+): Promise<SignResult> {
   let res: Response;
   try {
     res = await fetch('/api/storage/upload', {
       method: 'POST',
       headers: { Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ folder, contentType: mimeType, size }),
+      body: JSON.stringify({ folder, contentType: mimeType, size, ...(sha256 ? { sha256 } : {}) }),
     });
   } catch {
     return { kind: 'error', error: new Error('Сеть недоступна') };
@@ -95,6 +113,22 @@ async function requestSignedUpload(folder: string, mimeType: string, size: numbe
   const data = (await res.json().catch(() => ({}))) as { uploadUrl?: string; publicUrl?: string; error?: string };
   if (res.ok && data.uploadUrl && data.publicUrl) return { kind: 'ok', uploadUrl: data.uploadUrl, publicUrl: data.publicUrl };
   return { kind: 'error', error: new StorageRefusedError(data.error || `Upload HTTP ${res.status}`, res.status) };
+}
+
+async function verifyUploadedAudioOnServer(publicUrl: string, idToken: string): Promise<void> {
+  let res: Response;
+  try {
+    res = await fetch('/api/storage/confirm', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ publicUrl }),
+    });
+  } catch {
+    return;
+  }
+  if (res.status === 501 || res.ok) return;
+  const data = (await res.json().catch(() => ({}))) as { error?: string };
+  throw new StorageRefusedError(data.error || `Audio verify HTTP ${res.status}`, res.status);
 }
 
 /** Sends the file body to a Supabase URL with progress (signed upload: PUT; old direct upload: POST). */
@@ -121,9 +155,14 @@ async function uploadCloudBlob(file: Blob, folder: string, onProgress?: UploadPr
   const currentUser = auth.currentUser;
   if (!currentUser) throw new StorageRefusedError('Войдите, чтобы загружать файлы', 401);
 
-  const signed = await requestSignedUpload(safeFolder, mimeType, file.size, await currentUser.getIdToken());
+  const idToken = await currentUser.getIdToken();
+  const sha256 = safeFolder === 'audio' ? await computeSha256Hex(file) : undefined;
+  const signed = await requestSignedUpload(safeFolder, mimeType, file.size, idToken, sha256);
   if (signed.kind === 'ok') {
     await sendToSupabase('PUT', signed.uploadUrl, file, mimeType, onProgress);
+    if (safeFolder === 'audio') {
+      await verifyUploadedAudioOnServer(signed.publicUrl, idToken);
+    }
     return signed.publicUrl;
   }
   if (signed.kind === 'error') throw signed.error;
@@ -238,6 +277,7 @@ export async function putBlob(file: Blob, folder = 'uploads', onProgress?: Uploa
     try {
       return await uploadCloudBlob(file, folder, onProgress);
     } catch (e) {
+      if (e instanceof StorageRefusedError) throw e;
       console.warn('[storage] upload failed, keeping the file in this browser only:', e);
     }
   }

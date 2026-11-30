@@ -34,6 +34,12 @@ yarn-error.log*
 .env*
 !.env.example
 
+# Firebase Admin / service account secrets
+*firebase-adminsdk*.json
+*service-account*.json
+serviceAccount*.json
+firebase-service-account.json
+
 # vercel
 .vercel
 
@@ -44,3 +50,5 @@ next-env.d.ts
 # Rust aligner: build output and Whisper models (downloaded separately)
 /aligner/target
 /aligner/models/*.bin
+
+*-debug.log

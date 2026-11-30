@@ -21,7 +21,7 @@ export async function deleteTrackFiles(k: TrackLike): Promise<number> {
   if (urls.length === 0) return 0;
   const usedElsewhere = new Set(
     getKaraokes()
-      .filter((other) => other.id !== k.id && other.status !== 'deleted')
+      .filter((other) => other.id !== k.id && other.status !== 'deleted' && other.visibility !== 'removed')
       .flatMap((other) => trackFileUrls(other))
   );
   const own = urls.filter((u) => !usedElsewhere.has(u));

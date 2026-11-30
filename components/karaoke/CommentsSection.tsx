@@ -6,9 +6,10 @@ import { CornerDownRight, Flag, Pin, PinOff, Reply, Send, Trash2 } from 'lucide-
 import { Comment } from '@/lib/types';
 import { useAuth } from '@/context/AuthContext';
 import { useDataVersion } from '@/components/DataProvider';
-import { getComments, addComment, deleteComment, togglePinComment, uid, getUserById } from '@/lib/storage';
+import { getComments, addComment, deleteComment, togglePinComment, uid, getUserById, activeRestrictionUntilMs } from '@/lib/storage';
 import { safeMediaUrl } from '@/lib/format';
-import { mailto } from '@/lib/legal';
+import { syncDeletedTarget } from '@/lib/moderation/client';
+import ReportModal from '@/components/moderation/ReportModal';
 
 const VERIFY_HINT = 'Подтвердите email по ссылке из письма, чтобы оставлять отзывы';
 
@@ -37,19 +38,21 @@ export default function CommentsSection({
   trackAuthorId?: string;
   highlightId?: string | null;
 }) {
-  const { user, isAdmin, openAuthPrompt, ensureVerified } = useAuth();
+  const { user, isAdmin, isStaff, openAuthPrompt, ensureVerified } = useAuth();
   useDataVersion(); // new reviews from other people appear immediately
   const [text, setText] = useState('');
   const [error, setError] = useState('');
   const [replyTo, setReplyTo] = useState<Comment | null>(null);
   const [replyText, setReplyText] = useState('');
+  const [reportTarget, setReportTarget] = useState<{ id: string; label: string } | null>(null);
+  const reviewBlockedUntil = activeRestrictionUntilMs(user, 'review');
 
   const all = getComments(karaokeId);
   const top = all
     .filter((c) => !c.parentId)
     .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || +new Date(b.createdAt) - +new Date(a.createdAt));
   const repliesOf = (id: string) => all.filter((c) => c.parentId === id).sort(byDate);
-  const canPin = !!user && (isAdmin || user.id === trackAuthorId);
+  const canPin = !!user && (isStaff || user.id === trackAuthorId);
 
   useEffect(() => {
     if (!highlightId) return;
@@ -62,6 +65,10 @@ export default function CommentsSection({
   const post = async (content: string, parentId?: string): Promise<boolean> => {
     if (!user) {
       askLogin();
+      return false;
+    }
+    if (reviewBlockedUntil) {
+      setError(`Публикация отзывов ограничена до ${new Date(reviewBlockedUntil).toLocaleDateString('ru-RU')}`);
       return false;
     }
     const value = content.trim();
@@ -80,6 +87,7 @@ export default function CommentsSection({
       content: value.slice(0, MAX_LENGTH),
       createdAt: new Date().toISOString(),
       parentId,
+      visibility: 'public',
     });
     return true;
   };
@@ -109,16 +117,17 @@ export default function CommentsSection({
   };
 
   const item = (c: Comment, isReply: boolean) => {
-    const canDelete = isAdmin || user?.id === c.userId;
+    const canDelete = isStaff || isAdmin || user?.id === c.userId;
     // Shown from the author's current profile: the copy stored in the review may be outdated.
     const author = getUserById(c.userId);
     const name = author?.name || c.userName;
     const avatar = author ? author.avatar : c.userAvatar;
     const complain = () => {
-      window.location.href = mailto(
-        'Жалоба на отзыв',
-        `Ссылка на отзыв: ${window.location.origin}/karaoke/${encodeURIComponent(karaokeId)}#c-${c.id}\nЧто не так: `
-      );
+      if (!user) {
+        openAuthPrompt('Чтобы пожаловаться на отзыв, войдите в аккаунт.');
+        return;
+      }
+      setReportTarget({ id: c.id, label: `Отзыв от ${name}` });
     };
     return (
       <div id={`c-${c.id}`} className={`rv-item ${c.pinned ? 'pinned' : ''} ${highlightId === c.id ? 'hl' : ''}`}>
@@ -149,7 +158,7 @@ export default function CommentsSection({
               </button>
             )}
             {canDelete && (
-              <button className="dg" onClick={() => deleteComment(c.id)} aria-label="Удалить">
+              <button className="dg" onClick={() => { deleteComment(c.id); void syncDeletedTarget('comment', c.id); }} aria-label="Удалить">
                 <Trash2 size={14} aria-hidden="true" /> Удалить
               </button>
             )}
@@ -238,6 +247,19 @@ export default function CommentsSection({
         <p className="rv-empty">
           <Link href="/login" className="lk">Войдите</Link>, чтобы оставлять отзывы и отвечать.
         </p>
+      )}
+      {reviewBlockedUntil && (
+        <p className="rv-err" role="status">
+          Вы ограничены в публикации отзывов до {new Date(reviewBlockedUntil).toLocaleDateString('ru-RU')}.
+        </p>
+      )}
+      {reportTarget && (
+        <ReportModal
+          targetType="comment"
+          targetId={reportTarget.id}
+          targetLabel={reportTarget.label}
+          onClose={() => setReportTarget(null)}
+        />
       )}
     </section>
   );
