@@ -85,4 +85,12 @@
    - Запасной способ: `FIREBASE_CLIENT_EMAIL` и `FIREBASE_PRIVATE_KEY` (с сохранением `\n` в приватном ключе; код автоматически преобразует `\\n` в переводы строк).
 
 ### Переменная для Vercel Cron
-- `CRON_SECRET` — случайный секрет для ежедневной задачи `vercel.json` (`/api/cron/stale-reports`, расписание `0 3 * * *` UTC). Vercel автоматически передаёт заголовок `Authorization: Bearer $CRON_SECRET`.
+- `CRON_SECRET` — случайный секрет для ежедневной задачи `vercel.json` (`/api/cron/stale-reports`, расписание `0 3 * * *` UTC). Vercel автоматически передаёт заголовок `Authorization: Bearer $CRON_SECRET`. Тот же cron запускает `gcAudioAssets(db)` для пересчёта `usageCount` и очистки неиспользуемых `audioAssets` старше 7 дней.
+
+## Порядок выкатки функции «Библиотека аудио» (`audioAssets`)
+
+1. **Опубликуйте `firestore.rules` и `firestore.indexes.json`** (`npx firebase deploy --only firestore:rules,firestore:indexes`) и дождитесь в Firebase Console перехода всех 5 новых индексов `audioAssets` в статус **Enabled**.
+2. **Задеплойте код приложения** (`next build` / Vercel) с новыми роутами `/api/audio/*`, `/admin/audio`, хуками модерации и задачей GC в cron.
+3. **Запустите пробную миграцию (dry-run):** `npx tsx --env-file=.env.local scripts/migrate-audio-assets.ts` — проверьте итоговый отчёт и список `manualReview` (если найдутся хэши из `blockedAudioHashes`).
+4. **Выполните миграцию метаданных без удаления файлов:** `npx tsx --env-file=.env.local scripts/migrate-audio-assets.ts --apply` (при большом числе треков можно идти батчами с `--limit N`).
+5. **Только после проверки воспроизведения всех треков и отсутствия регрессий** при желании удалите дубликаты в Supabase Storage командой `npx tsx --env-file=.env.local scripts/migrate-audio-assets.ts --apply --delete-duplicates`. Подробности — в [docs/AUDIO_LIBRARY.md](AUDIO_LIBRARY.md).

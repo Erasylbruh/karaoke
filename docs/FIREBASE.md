@@ -68,9 +68,13 @@ firebase deploy --only firestore:rules
 
 Сайт деплоится на Vercel, Firebase используется только как бэкенд. Инструкция: [DEPLOY.md](DEPLOY.md).
 
-## Модерация, авторские права и апелляции
+## Модерация, авторские права и библиотека аудио
 
-К схеме Firestore добавлены коллекции `reports`, `counterNotices`, `appeals`, `moderationLog` (append-only) и `blockedAudioHashes` (чтение/запись с клиента запрещены). Детальная схема, жизненный цикл и правила ролей описаны в [docs/MODERATION.md](MODERATION.md).
+К схеме Firestore добавлены коллекции `reports`, `counterNotices`, `appeals`, `moderationLog` (append-only), `blockedAudioHashes` и `audioAssets/{sha256}` (чтение и запись с клиента полностью запрещены — доступ только через Admin SDK).
+- Поля `karaokes/{id}.audioAssetId` и `karaokes/{id}.audioSha256` защищены в `firestore.rules` от изменения с клиента после создания документа и управляются сервером (`/api/audio/attach`, `/api/audio/detach`).
+- Поля `reports/{id}.audioAssetId` связывают жалобы `copyright` с общим аудиоактивом.
+- Композитные индексы в `firestore.indexes.json` включают 5 индексов для поиска, личных записей, модерации и фонового GC/пересчёта `audioAssets`.
+Детали архитектуры модерации описаны в [docs/MODERATION.md](MODERATION.md), а библиотеки аудио — в [docs/AUDIO_LIBRARY.md](AUDIO_LIBRARY.md).
 
 Деплой обновлённых правил и композитных индексов (`firestore.indexes.json`):
 

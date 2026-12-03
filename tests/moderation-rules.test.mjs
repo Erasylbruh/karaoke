@@ -408,3 +408,86 @@ test('notifications: social-only from client, moderation notifications server-on
   await assertFails(deleteDoc(doc(u2, 'notifications/mod_n')));
   await assertSucceeds(deleteDoc(doc(u2, 'notifications/n_like')));
 });
+
+test('audioAssets: client cannot read, list, create, update or delete even as admin', async () => {
+  const hash = 'a'.repeat(64);
+  await seed('users/u1', { id: 'u1', uid: 'u1', username: 'u1_audio', name: 'User', role: 'user', status: 'active' });
+  await seed('users/adm', { id: 'adm', uid: 'adm', username: 'adm_audio', name: 'Admin', role: 'admin', status: 'active' });
+  await seed(`audioAssets/${hash}`, {
+    sha256: hash,
+    storagePath: `audio/u1/${hash}.mp3`,
+    status: 'active',
+    isPublic: true,
+    uploaderId: 'u1',
+  });
+
+  const g = env.unauthenticatedContext().firestore();
+  const u1 = userDb('u1');
+  const adm = userDb('adm');
+
+  await assertFails(getDoc(doc(g, `audioAssets/${hash}`)));
+  await assertFails(getDoc(doc(u1, `audioAssets/${hash}`)));
+  await assertFails(getDoc(doc(adm, `audioAssets/${hash}`)));
+  await assertFails(getDocs(collection(u1, 'audioAssets')));
+  await assertFails(setDoc(doc(u1, `audioAssets/${'b'.repeat(64)}`), { sha256: 'b'.repeat(64) }));
+  await assertFails(setDoc(doc(adm, `audioAssets/${'b'.repeat(64)}`), { sha256: 'b'.repeat(64) }));
+  await assertFails(updateDoc(doc(adm, `audioAssets/${hash}`), { status: 'removed' }));
+  await assertFails(deleteDoc(doc(adm, `audioAssets/${hash}`)));
+});
+
+test('karaokes.audioAssetId & audioSha256: server-only, immutable from client SDK on create and update', async () => {
+  await seed('users/u1', { id: 'u1', uid: 'u1', username: 'u1_track', name: 'Author', role: 'user', status: 'active' });
+  const u1 = userDb('u1');
+  const assetId = 'c'.repeat(64);
+
+  // Create without audioAssetId or with audioAssetId: null succeeds
+  await assertSucceeds(
+    setDoc(doc(u1, 'karaokes/k_ok_null'), {
+      id: 'k_ok_null',
+      authorId: 'u1',
+      title: 'Valid Null Asset',
+      artist: 'Artist',
+      lyrics: [],
+      status: 'active',
+      visibility: 'public',
+      audioAssetId: null,
+    })
+  );
+
+  // Create with non-null audioAssetId fails
+  await assertFails(
+    setDoc(doc(u1, 'karaokes/k_bad_asset'), {
+      id: 'k_bad_asset',
+      authorId: 'u1',
+      title: 'Bad Asset',
+      artist: 'Artist',
+      lyrics: [],
+      status: 'active',
+      visibility: 'public',
+      audioAssetId: assetId,
+    })
+  );
+
+  // Update cannot set audioAssetId on track that had null, nor change existing audioAssetId
+  await assertFails(updateDoc(doc(u1, 'karaokes/k_ok_null'), { audioAssetId: assetId }));
+  await assertFails(updateDoc(doc(u1, 'karaokes/k_ok_null'), { audioSha256: assetId }));
+
+  await seed('karaokes/k_attached', {
+    id: 'k_attached',
+    authorId: 'u1',
+    title: 'Attached Track',
+    artist: 'Artist',
+    lyrics: [],
+    status: 'active',
+    visibility: 'public',
+    audioAssetId: assetId,
+    audioSha256: assetId,
+  });
+
+  await assertFails(updateDoc(doc(u1, 'karaokes/k_attached'), { audioAssetId: 'd'.repeat(64) }));
+  await assertFails(updateDoc(doc(u1, 'karaokes/k_attached'), { audioAssetId: null }));
+  await assertFails(updateDoc(doc(u1, 'karaokes/k_attached'), { audioSha256: 'd'.repeat(64) }));
+
+  // Normal edit preserving audioAssetId succeeds
+  await assertSucceeds(updateDoc(doc(u1, 'karaokes/k_attached'), { title: 'Updated Title', audioAssetId: assetId }));
+});

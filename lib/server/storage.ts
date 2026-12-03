@@ -309,6 +309,7 @@ export async function signUpload(request: Request, deps: UploadDeps = {}): Promi
   return json({
     uploadUrl,
     publicUrl: `${SUPABASE_URL}/storage/v1/object/public/${SUPABASE_BUCKET}/${objectPath}`,
+    storagePath: objectPath,
     contentType,
   });
 }
@@ -403,13 +404,18 @@ async function listOwnObjects(key: string, uid: string): Promise<string[] | null
   return paths;
 }
 
+export interface DeleteDeps {
+  getProtectedPaths?: (uid: string) => Promise<Set<string>>;
+}
+
 /**
  * POST /api/storage/delete
  * - `{ urls: string[] }` → deletes those files (own, or any for admins); answer `{ deleted, refused }`.
  *   An empty list just answers 200, or 501 while the server key is missing (clients use it as a check).
- * - `{ purgeOwn: true }` → deletes every file in the caller's own folders (account deletion).
+ * - `{ purgeOwn: true }` → deletes every file in the caller's own folders (account deletion),
+ *   skipping any paths returned by `deps.getProtectedPaths(uid)` (shared audioAssets still in use).
  */
-export async function deleteObjects(request: Request): Promise<Response> {
+export async function deleteObjects(request: Request, deps: DeleteDeps = {}): Promise<Response> {
   const key = serviceKey();
   if (!key) return fail('service_key_not_configured', 501);
 
@@ -425,8 +431,10 @@ export async function deleteObjects(request: Request): Promise<Response> {
     if ('error' in account) return fail(account.error, account.status);
     const paths = await listOwnObjects(key, account.uid);
     if (!paths) return fail('Не удалось получить список файлов в хранилище', 502);
-    if (!(await removePaths(key, paths))) return fail('Хранилище не удалило файлы, попробуйте позже', 502);
-    return json({ deleted: paths.length, refused: [] });
+    const protectedSet = deps.getProtectedPaths ? await deps.getProtectedPaths(account.uid) : new Set<string>();
+    const filteredPaths = protectedSet.size > 0 ? paths.filter((p) => !protectedSet.has(p)) : paths;
+    if (!(await removePaths(key, filteredPaths))) return fail('Хранилище не удалило файлы, попробуйте позже', 502);
+    return json({ deleted: filteredPaths.length, refused: [] });
   }
 
   const urls = Array.isArray(body.urls) ? body.urls.filter((u): u is string => typeof u === 'string').slice(0, 50) : [];

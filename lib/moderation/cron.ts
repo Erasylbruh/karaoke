@@ -12,6 +12,7 @@ import { markStaleReports, type MarkStaleResult } from './stale.ts';
 import { addCopyrightStrike } from './strikes.ts';
 import { writeModerationLog } from './log.ts';
 import { sendModerationNotification } from './notifications.ts';
+import { transitionReport } from './report-transition.ts';
 
 export interface CronRunResult {
   expiredBansCleared: number;
@@ -78,15 +79,6 @@ export async function runModerationCron(
       const trackSnap = await trackRef.get();
       const track = trackSnap.exists ? trackSnap.data() : null;
 
-      await docSnap.ref.update({
-        status: 'resolved',
-        resolution: 'content_removed',
-        moderatorId: 'system',
-        moderatorNote: 'Автоматическое удаление: встречное заявление не подано в течение 14 суток',
-        updatedAt: nowTs,
-        resolvedAt: nowTs,
-      });
-
       if (trackSnap.exists && track && track.visibility !== 'removed') {
         await trackRef.update({
           visibility: 'removed',
@@ -113,16 +105,19 @@ export async function runModerationCron(
         });
       }
 
-      await writeModerationLog(db, {
-        actorId: 'system',
-        action: 'report_status_changed',
-        targetType: 'karaoke',
-        targetId: String(r.targetId),
+      await transitionReport(db, {
         reportId: docSnap.id,
-        before: { status: r.status },
-        after: { status: 'resolved', resolution: 'content_removed' },
-        note: 'Автоматическое решение по истечении срока встречного заявления',
-        createdAt: nowTs,
+        reportData: r,
+        nextStatus: 'resolved',
+        resolution: 'content_removed',
+        moderatorId: 'system',
+        moderatorNote: 'Автоматическое удаление: встречное заявление не подано в течение 14 суток',
+        logAction: 'report_status_changed',
+        logActorId: 'system',
+        logBefore: { status: r.status },
+        logAfter: { status: 'resolved', resolution: 'content_removed' },
+        logNote: 'Автоматическое решение по истечении срока встречного заявления',
+        nowMs,
       });
 
       await addCopyrightStrike(db, String(r.targetOwnerId), docSnap.id, nowMs, authOverride);
@@ -140,15 +135,6 @@ export async function runModerationCron(
 
     // 2b. Counter-notice filed and 14-day restoreAfter elapsed without moderator decision -> restore track.
     if (r.counterNoticeId && restoreAfterMs !== null && restoreAfterMs <= nowMs) {
-      await docSnap.ref.update({
-        status: 'rejected',
-        resolution: 'no_violation',
-        moderatorId: 'system',
-        moderatorNote: 'Автоматический возврат: истёк 14-дневный срок после встречного заявления',
-        updatedAt: nowTs,
-        resolvedAt: nowTs,
-      });
-
       const cnRef = db.collection('counterNotices').doc(String(r.counterNoticeId));
       if ((await cnRef.get()).exists) {
         await cnRef.update({ status: 'accepted' });
@@ -198,16 +184,19 @@ export async function runModerationCron(
         });
       }
 
-      await writeModerationLog(db, {
-        actorId: 'system',
-        action: 'report_status_changed',
-        targetType: 'karaoke',
-        targetId: String(r.targetId),
+      await transitionReport(db, {
         reportId: docSnap.id,
-        before: { status: r.status },
-        after: { status: 'rejected', resolution: 'no_violation' },
-        note: 'Автоматическое отклонение жалобы после 14 дней без решения модератора',
-        createdAt: nowTs,
+        reportData: r,
+        nextStatus: 'rejected',
+        resolution: 'no_violation',
+        moderatorId: 'system',
+        moderatorNote: 'Автоматический возврат: истёк 14-дневный срок после встречного заявления',
+        logAction: 'report_status_changed',
+        logActorId: 'system',
+        logBefore: { status: r.status },
+        logAfter: { status: 'rejected', resolution: 'no_violation' },
+        logNote: 'Автоматическое отклонение жалобы после 14 дней без решения модератора',
+        nowMs,
       });
 
       await sendModerationNotification(db, {

@@ -47,6 +47,7 @@ export interface ModerationReport {
   counterNoticeDeadline?: TimestampLike | null;
   counterNoticeId?: string | null;
   restoreAfter?: TimestampLike | null;
+  audioAssetId?: string | null;
 }
 
 export interface CounterNotice {
@@ -77,7 +78,7 @@ export interface ModerationLogEntry {
   id: string;
   actorId: string;
   action: ModerationLogAction;
-  targetType: ReportTargetType | 'appeal' | 'counter_notice' | 'strike' | 'report';
+  targetType: ReportTargetType | 'appeal' | 'counter_notice' | 'strike' | 'report' | 'audio_asset';
   targetId: string;
   reportId: string | null;
   before: Record<string, unknown> | null;
@@ -88,7 +89,7 @@ export interface ModerationLogEntry {
 
 export interface BlockedAudioHash {
   sha256: string;
-  reportId: string;
+  reportId: string | null;
   createdAt: TimestampLike;
 }
 

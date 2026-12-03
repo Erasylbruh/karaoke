@@ -129,7 +129,7 @@ export async function clearExpiredBanIfNeeded(db: Firestore, uid: string, nowMs:
 
 export async function authenticateRequest(
   request: Request,
-  options: { allowBanned?: boolean; requireVerifiedEmail?: boolean; deps?: AuthDeps } = {}
+  options: { allowBanned?: boolean; requireVerifiedEmail?: boolean; requireUploadAllowed?: boolean; deps?: AuthDeps } = {}
 ): Promise<AuthOutcome> {
   const token = extractBearerToken(request);
   if (!token) {
@@ -194,6 +194,19 @@ export async function authenticateRequest(
       code: 'email_unverified',
       error: 'Подтвердите email по ссылке из письма, чтобы выполнить это действие',
     };
+  }
+
+  if (options.requireUploadAllowed) {
+    const restrictions = userData.restrictions as { upload?: unknown } | undefined;
+    const uploadUntilMs = toMillis(restrictions?.upload as Parameters<typeof toMillis>[0]);
+    if (uploadUntilMs !== null && uploadUntilMs > nowMs) {
+      return {
+        ok: false,
+        status: 403,
+        code: 'forbidden',
+        error: `Загрузка файлов ограничена до ${new Date(uploadUntilMs).toLocaleDateString('ru-RU')}`,
+      };
+    }
   }
 
   const rawRole = userData.role;

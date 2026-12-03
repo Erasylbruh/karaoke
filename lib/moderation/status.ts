@@ -75,6 +75,9 @@ export const MODERATION_LOG_ACTIONS = [
   'appeal_decided',
   'report_marked_stale',
   'role_changed',
+  'audio_asset_restricted',
+  'audio_asset_restored',
+  'audio_asset_removed',
 ] as const;
 export type ModerationLogAction = (typeof MODERATION_LOG_ACTIONS)[number];
 

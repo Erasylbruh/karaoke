@@ -22,6 +22,7 @@ import { writeModerationLog } from './log.ts';
 import { sendModerationNotification } from './notifications.ts';
 import { addCopyrightStrike } from './strikes.ts';
 import { markStaleReports } from './stale.ts';
+import { transitionReport } from './report-transition.ts';
 
 export const moderationActionSchema = z.object({
   reportId: z.string().trim().min(1).optional(),
@@ -116,21 +117,17 @@ export async function executeModerationAction(
     if (!canTransitionReportStatus(curStatus, input.statusChange)) {
       return { ok: false, status: 409, code: 'invalid_transition', error: `Нельзя перевести жалобу из «${curStatus}» в «${input.statusChange}»` };
     }
-    await db.collection('reports').doc(input.reportId).update({
-      status: input.statusChange,
-      moderatorId: actor.uid,
-      updatedAt: nowTs,
-    });
-    await writeModerationLog(db, {
-      actorId: actor.uid,
-      action: 'report_status_changed',
-      targetType,
-      targetId,
+    await transitionReport(db, {
       reportId: input.reportId,
-      before: { status: curStatus },
-      after: { status: input.statusChange },
-      note: input.note || null,
-      createdAt: nowTs,
+      reportData,
+      nextStatus: input.statusChange,
+      moderatorId: actor.uid,
+      logAction: 'report_status_changed',
+      logActorId: actor.uid,
+      logBefore: { status: curStatus },
+      logAfter: { status: input.statusChange },
+      logNote: input.note || null,
+      nowMs,
     });
     return { ok: true, affectedReports: 1 };
   }
@@ -201,24 +198,19 @@ export async function executeModerationAction(
   const finalizeGroupReports = async (nextStatus: 'resolved' | 'rejected', resolution: ReportResolution) => {
     for (const rep of activeGroupReports) {
       const prevStatus = rep.data.status;
-      await db.collection('reports').doc(rep.id).update({
-        status: nextStatus,
+      await transitionReport(db, {
+        reportId: rep.id,
+        reportData: rep.data,
+        nextStatus,
         resolution,
         moderatorId: actor.uid,
         moderatorNote: note || null,
-        updatedAt: nowTs,
-        resolvedAt: nowTs,
-      });
-      await writeModerationLog(db, {
-        actorId: actor.uid,
-        action: 'report_status_changed',
-        targetType,
-        targetId,
-        reportId: rep.id,
-        before: { status: prevStatus },
-        after: { status: nextStatus, resolution },
-        note: note || null,
-        createdAt: nowTs,
+        logAction: 'report_status_changed',
+        logActorId: actor.uid,
+        logBefore: { status: prevStatus },
+        logAfter: { status: nextStatus, resolution },
+        logNote: note || null,
+        nowMs,
       });
     }
   };

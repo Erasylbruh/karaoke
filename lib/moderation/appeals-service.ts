@@ -13,6 +13,7 @@ import { toMillis } from './time.ts';
 import { writeModerationLog } from './log.ts';
 import { sendModerationNotification } from './notifications.ts';
 import { revokeCopyrightStrike } from './strikes.ts';
+import { onCopyrightRemovalReverted } from '../audio/moderation-hooks.ts';
 import type { UserRole } from '../types.ts';
 
 export const createAppealSchema = z.object({
@@ -339,6 +340,7 @@ export async function decideAppeal(
 
   const nowTs = Timestamp.fromMillis(nowMs);
   const note = input.reviewerNote.trim() || (input.decision === 'accepted' ? 'Апелляция удовлетворена' : '');
+  let audioRemovedNotice = '';
 
   if (input.decision === 'accepted') {
     if (subjectType === 'ban') {
@@ -389,6 +391,10 @@ export async function decideAppeal(
       if (repSnap.exists) {
         const rep = repSnap.data()!;
         await restoreContentByTarget(db, String(rep.targetType || 'karaoke'), String(rep.targetId), reviewer.uid, 'Восстановлено после снятия страйка', nowTs);
+        if (rep.type === 'copyright' && rep.resolution === 'content_removed') {
+          const rev = await onCopyrightRemovalReverted(db, { reportId: repSnap.id, nowMs });
+          if (rev.notificationSuffix) audioRemovedNotice = rev.notificationSuffix;
+        }
       }
     } else {
       // moderation_action rollback (note: original report.status stays unchanged per Section 2.2)
@@ -430,6 +436,10 @@ export async function decideAppeal(
           });
         } else {
           await restoreContentByTarget(db, String(rep.targetType), String(rep.targetId), reviewer.uid, note, nowTs);
+          if (rep.type === 'copyright' && rep.resolution === 'content_removed') {
+            const rev = await onCopyrightRemovalReverted(db, { reportId: repSnap.id, nowMs });
+            if (rev.notificationSuffix) audioRemovedNotice = rev.notificationSuffix;
+          }
         }
       } else if (appeal.targetType && appeal.targetId) {
         await restoreContentByTarget(db, String(appeal.targetType), String(appeal.targetId), reviewer.uid, note, nowTs);
@@ -455,12 +465,13 @@ export async function decideAppeal(
     createdAt: nowTs,
   });
 
+  const acceptedBody = `Ваша апелляция удовлетворена${note ? `: ${note}` : '.'}${audioRemovedNotice ? ` ${audioRemovedNotice}` : ''}`;
   await sendModerationNotification(db, {
     userId,
     kind: 'appeal_result',
     title: input.decision === 'accepted' ? 'Апелляция принята' : 'Апелляция отклонена',
     body: input.decision === 'accepted'
-      ? `Ваша апелляция удовлетворена${note ? `: ${note}` : '.'}`
+      ? acceptedBody
       : `Ваша апелляция отклонена: ${note}`,
     relatedId: input.appealId,
     createdAt: nowTs,

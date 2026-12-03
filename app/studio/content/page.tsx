@@ -46,12 +46,22 @@ export default function StudioContent() {
     };
   }, [user, claimsTick]);
 
-  /** Deleting a track also removes its audio, cover and font from storage, so they are not left downloadable by URL. */
-  const removeTrack = (k: Karaoke) => {
-    if (!window.confirm(`Удалить «${k.title}»? Аудио, обложка и шрифт трека будут удалены из хранилища без возможности восстановления.`)) return;
+  /** Deleting a track releases any shared audioAsset first, then cleans non-asset files (Section 5.4). */
+  const removeTrack = async (k: Karaoke) => {
+    if (!window.confirm(`Удалить «${k.title}»? Это действие нельзя отменить.`)) return;
+    setNotice('');
+    if (k.audioAssetId) {
+      const detachRes = await authedFetch('/api/audio/detach', {
+        method: 'POST',
+        body: JSON.stringify({ karaokeId: k.id }),
+      });
+      if (!detachRes.ok) {
+        setNotice(detachRes.error || 'Не удалось отвязать аудиофайл. Попробуйте ещё раз.');
+        return;
+      }
+    }
     softDeleteKaraoke(k.id);
     void syncDeletedTarget('karaoke', k.id);
-    setNotice('');
     deleteTrackFiles(k).catch((e) => {
       console.warn('[studio] could not delete track files', e);
       setNotice('Трек удалён, но его файлы не удалось убрать из хранилища. Попробуйте позже или напишите в поддержку.');

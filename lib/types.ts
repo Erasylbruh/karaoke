@@ -80,6 +80,8 @@ export interface Karaoke {
   lyrics: LyricLine[];
   /** Direct URL, or `idb:<id>` for audio uploaded by the author. */
   audioUrl?: string;
+  /** References shared `audioAssets/{sha256}` when linked via audio library; managed by server API only. */
+  audioAssetId?: string | null;
   audioPreset?: 'synthwave' | 'lofi' | 'pop' | 'cyberpunk' | 'chill' | 'rock';
   duration: number;         // Total duration in seconds
   style: KaraokeStyle;

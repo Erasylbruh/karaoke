@@ -44,14 +44,17 @@
 ### Коллекция `moderationLog/{id}`
 Неизменяемый журнал (append-only, запись только через Admin SDK):
 - `actorId` (`uid` или `'system'`), `action`, `targetType`, `targetId`, `reportId`, `before`, `after`, `note`, `createdAt`.
-- Разрешённые значения `action`: `report_created`, `report_status_changed`, `content_restricted`, `content_removed`, `content_restored`, `user_restricted`, `user_unrestricted`, `user_banned`, `user_unbanned`, `strike_added`, `strike_revoked`, `counter_notice_created`, `counter_notice_decided`, `appeal_created`, `appeal_decided`, `report_marked_stale`, `role_changed`.
+- Разрешённые значения `action`: `report_created`, `report_status_changed`, `content_restricted`, `content_removed`, `content_restored`, `user_restricted`, `user_unrestricted`, `user_banned`, `user_unbanned`, `strike_added`, `strike_revoked`, `counter_notice_created`, `counter_notice_decided`, `appeal_created`, `appeal_decided`, `report_marked_stale`, `role_changed`, `audio_asset_restricted`, `audio_asset_restored`, `audio_asset_removed`.
+- Поддерживаемый `targetType` для событий аудиоактивов: `'audio_asset'`.
 
 ### Коллекция `blockedAudioHashes/{sha256}`
 - Документы с ID равным SHA-256 хэшу аудиофайла удалённого за нарушение авторских прав (`sha256`, `reportId`, `createdAt`). Чтение и запись с клиента полностью запрещены.
 
 ### Расширения существующих коллекций
 - **`users/{uid}`**: `role` (`'user' \| 'moderator' \| 'admin'`), `banned` (`boolean`), `banReason`, `bannedUntil`, `bannedBy`, `bannedByRole`, `restrictions` (`{ upload: Timestamp \| null, review: Timestamp \| null }`), `copyrightStrikes` (`Array<{ reportId, createdAt, revokedAt }>`).
-- **`karaokes/{id}`**: `visibility` расширено до `'public' \| 'unlisted' \| 'private' \| 'restricted' \| 'removed'`; добавлены `visibilityBeforeRestriction`, `restrictedReason`, `audioSha256`.
+- **`reports/{id}`**: для жалоб `copyright` может заполняться `audioAssetId: string | null`.
+- **`karaokes/{id}`**: `visibility` расширено до `'public' \| 'unlisted' \| 'private' \| 'restricted' \| 'removed'`; добавлены `visibilityBeforeRestriction`, `restrictedReason`, `audioSha256`, `audioAssetId`.
+- **`audioAssets/{sha256}`**: общие аудиофайлы (server-only, см. [docs/AUDIO_LIBRARY.md](AUDIO_LIBRARY.md)). При copyright-жалобе на трек с `audioAssetId` актив переводится в `restricted`, а при подтверждённом удалении аудио удаляется из Storage и скрываются (`audio_removed:<assetId>`) все связанные треки без страйков другим авторам. При удалении трека или аккаунта ссылка освобождается через `/api/audio/detach` или `/api/audio/account-cleanup`, не затрагивая файлы с `usageCount > 0`.
 - **`comments/{id}`**: `visibility` (`'public' \| 'removed'`, документы без поля трактуются как `'public'`), `hiddenByBan`.
 - **`notifications/{id}`**: серверные модерационные уведомления с `kind`, `title`, `body`, `relatedId`, `read`, `createdAt`.
 
@@ -151,7 +154,10 @@
 | `POST /api/admin/strikes/revoke` | Admin only | Ручное снятие страйка с пересчётом ограничений/бана |
 | `GET /api/admin/appeals` | Staff | Список открытых/закрытых апелляций и флаг `canCurrentStaffReview` |
 | `POST /api/admin/appeals/decide` | Staff | Решение по апелляции с запретом самопроверки (`reviewerId === originalActorId` → `403`) |
-| `GET /api/cron/stale-reports` | Vercel Cron (`Bearer CRON_SECRET`) | Ежедневная очистка истёкших банов/ограничений, 14-дневных copyright-сроков и stale-жалоб |
+| `GET /api/admin/audio` | Staff | Список и поиск `audioAssets` по статусу или SHA-256 ID (`/admin/audio`) |
+| `POST /api/admin/audio/[id]/action` | Staff | Ручные действия `restrict \| restore \| remove` над аудиоактивом |
+| `POST /api/admin/karaokes/release` | Staff | Транзакционное освобождение `karaokes.audioAssetId` перед полным удалением трека |
+| `GET /api/cron/stale-reports` | Vercel Cron (`Bearer CRON_SECRET`) | Ежедневная очистка истёкших банов/ограничений, 14-дневных copyright-сроков, stale-жалоб и 7-дневный GC `audioAssets` |
 
 ---
 
@@ -160,7 +166,7 @@
 Для проверки правил Firestore и бизнес-логики без обращения к продакшн-базе используйте эмулятор:
 
 ```bash
-npm run test          # юнит- и интеграционные тесты (storage + moderation-workflow)
+npm run test          # юнит- и интеграционные тесты (storage + moderation + audio)
 npm run test:rules    # запуск Firestore Security Rules против Firebase Emulator (tests/firestore.rules.test.mjs + tests/moderation-rules.test.mjs)
 npm run emulators     # локальный запуск эмуляторов Auth (9099) и Firestore (8080) для проекта demo-karaoke
 ```

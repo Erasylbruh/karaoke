@@ -21,6 +21,7 @@ import {
 } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { clearLocalBlobs, deleteAllMyFiles, storageDeletionAvailable } from './blob-store';
+import { authedFetch } from './moderation/client';
 import { CONTACT_EMAIL, LEGAL_VERSION } from './legal';
 
 export type ClaimResult = 'ok' | 'taken' | 'error';
@@ -208,8 +209,14 @@ async function deleteEverything(
     (await getDocs(query(collection(db, 'karaokes'), where('authorId', '==', uid)))).docs
   );
 
+  // Release shared audioAssets before purging own folders & deleting karaoke documents (Section 5.5).
+  await run('Освобождаем аудиофайлы', async () => {
+    const res = await authedFetch('/api/audio/account-cleanup', { method: 'POST' });
+    if (!res.ok) throw new Error(res.error || 'Не удалось обновить библиотеку аудио');
+  });
+
   // Every file in the person's own folders: track audio, covers and fonts, the avatar, and also replaced
-  // pictures or uploads no track points to any more.
+  // pictures or uploads no track points to any more (shared audioAssets are skipped on server).
   await run('Удаляем файлы', () => deleteAllMyFiles());
 
   await run('Удаляем караоке', async () => {

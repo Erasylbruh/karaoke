@@ -80,7 +80,7 @@ function publicKeyHeaders(): Record<string, string> {
 
 type SignResult = { kind: 'ok'; uploadUrl: string; publicUrl: string } | { kind: 'unconfigured' } | { kind: 'error'; error: Error };
 
-async function computeSha256Hex(file: Blob): Promise<string | undefined> {
+export async function computeSha256Hex(file: Blob): Promise<string | undefined> {
   if (typeof crypto === 'undefined' || !crypto.subtle) return undefined;
   try {
     const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
@@ -89,6 +89,15 @@ async function computeSha256Hex(file: Blob): Promise<string | undefined> {
       .join('');
   } catch {
     return undefined;
+  }
+}
+
+export function extractStoragePathFromPublicUrl(url: unknown): string | null {
+  if (typeof url !== 'string' || !url.startsWith(PUBLIC_PREFIX)) return null;
+  try {
+    return decodeURIComponent(url.slice(PUBLIC_PREFIX.length).split(/[?#]/)[0]);
+  } catch {
+    return null;
   }
 }
 

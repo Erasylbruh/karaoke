@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Users, Music, ShieldCheck, BarChart3, Flag, Tags, Scale } from 'lucide-react';
+import { Users, Music, Disc3, ShieldCheck, BarChart3, Flag, Tags, Scale } from 'lucide-react';
 import { doc, setDoc } from 'firebase/firestore';
 import { useAuth } from '@/context/AuthContext';
 import SideNav from '@/components/layout/SideNav';
@@ -53,6 +53,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     { href: '/admin/appeals', label: 'Апелляции', icon: <Scale {...ICON} /> },
     { href: '/admin/users', label: 'Пользователи', icon: <Users {...ICON} /> },
     { href: '/admin/tracks', label: 'Треки', icon: <Music {...ICON} /> },
+    { href: '/admin/audio', label: 'Аудио', icon: <Disc3 {...ICON} /> },
     ...(isAdmin
       ? [
           { href: '/admin/genres', label: 'Жанры', icon: <Tags {...ICON} /> },

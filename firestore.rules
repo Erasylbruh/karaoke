@@ -242,6 +242,7 @@ service cloud.firestore {
         request.resource.data.get('status', 'active') == 'active' &&
         request.resource.data.get('visibility', 'public') in ['public', 'unlisted', 'private'] &&
         !request.resource.data.keys().hasAny(['visibilityBeforeRestriction', 'restrictedReason', 'audioSha256']) &&
+        request.resource.data.get('audioAssetId', null) == null &&
         request.resource.data.get('viewsCount', 0) == 0 &&
         request.resource.data.get('likesCount', 0) == 0 &&
         request.resource.data.get('recommendationScore', 10) <= 20 &&
@@ -258,6 +259,8 @@ service cloud.firestore {
           'viewsCount', 'likesCount', 'recommendationScore', 'isFeatured', 'createdAt',
           'visibility', 'visibilityBeforeRestriction', 'restrictedReason', 'audioSha256'
         ]) &&
+        request.resource.data.get('audioAssetId', null) == resource.data.get('audioAssetId', null) &&
+        request.resource.data.get('audioSha256', null) == resource.data.get('audioSha256', null) &&
         resource.data.get('visibility', 'public') != 'removed' &&
         (request.resource.data.get('status', 'active') == resource.data.get('status', 'active') ||
           request.resource.data.status == 'deleted');
@@ -416,6 +419,10 @@ service cloud.firestore {
     }
 
     match /blockedAudioHashes/{sha256} {
+      allow read, write: if false;
+    }
+
+    match /audioAssets/{id} {
       allow read, write: if false;
     }
 

@@ -8,7 +8,7 @@ import type { ReportTargetType } from './reasons.ts';
 export interface LogParams {
   actorId: string;
   action: ModerationLogAction;
-  targetType: ReportTargetType | 'appeal' | 'counter_notice' | 'strike' | 'report';
+  targetType: ReportTargetType | 'appeal' | 'counter_notice' | 'strike' | 'report' | 'audio_asset';
   targetId: string;
   reportId?: string | null;
   before?: Record<string, unknown> | null;

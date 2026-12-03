@@ -72,6 +72,16 @@ export default function AdminTracks() {
   const purge = async (k: Karaoke) => {
     if (!window.confirm(`Удалить «${k.title}» навсегда вместе с аудио, обложкой и шрифтом? Это нельзя отменить.`)) return;
     setNotice('');
+    if (k.audioAssetId) {
+      const rel = await authedFetch('/api/admin/karaokes/release', {
+        method: 'POST',
+        body: JSON.stringify({ karaokeId: k.id }),
+      });
+      if (!rel.ok) {
+        setNotice(rel.error || `Не удалось отвязать аудио для «${k.title}», трек не удалён.`);
+        return;
+      }
+    }
     try {
       const files = await deleteTrackFiles(k);
       deleteKaraoke(k.id);

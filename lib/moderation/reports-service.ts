@@ -23,6 +23,7 @@ import {
 import { toMillis } from './time.ts';
 import { buildModerationLogDoc } from './log.ts';
 import { buildNotificationDoc } from './notifications.ts';
+import { onCopyrightClaimFiled } from '../audio/moderation-hooks.ts';
 
 const httpsUrlSchema = z
   .string()
@@ -347,6 +348,11 @@ export async function createReport(
           createdAt: nowTs,
         })
       );
+    });
+    await onCopyrightClaimFiled(db, {
+      reportId: reportRef.id,
+      karaokeId: input.targetId,
+      nowMs,
     });
   } else {
     await db.runTransaction(async (tx) => {

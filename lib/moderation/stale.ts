@@ -7,11 +7,11 @@
  *   c) Same `groupKey` has a `resolved` report with `content_removed` or `user_banned` created LATER -> `resolution = 'duplicate'`
  *   d) Report is not `copyright` and `updatedAt` is older than 30 days -> `resolution = 'expired'`
  */
-import { Timestamp, type Firestore } from 'firebase-admin/firestore';
+import type { Firestore } from 'firebase-admin/firestore';
 import { DAY_MS, REPORT_STALE_DAYS, type ReportResolution } from './status.ts';
 import { toMillis } from './time.ts';
 import { isUserRecordBanned } from './auth.ts';
-import { writeModerationLog } from './log.ts';
+import { transitionReport } from './report-transition.ts';
 
 export interface MarkStaleOptions {
   groupKey?: string;
@@ -95,7 +95,6 @@ async function latestResolvedStrongMs(
 
 export async function markStaleReports(db: Firestore, options: MarkStaleOptions = {}): Promise<MarkStaleResult> {
   const nowMs = options.nowMs ?? Date.now();
-  const nowTs = Timestamp.fromMillis(nowMs);
   const expireCutoffMs = nowMs - REPORT_STALE_DAYS * DAY_MS;
 
   let q = db.collection('reports').where('status', 'in', ['open', 'in_review']);
@@ -138,23 +137,17 @@ export async function markStaleReports(db: Firestore, options: MarkStaleOptions 
 
     if (!resolution) continue;
 
-    await docSnap.ref.update({
-      status: 'stale',
-      resolution,
-      updatedAt: nowTs,
-      resolvedAt: nowTs,
-    });
-
-    await writeModerationLog(db, {
-      actorId: 'system',
-      action: 'report_marked_stale',
-      targetType: d.targetType,
-      targetId: String(d.targetId),
+    await transitionReport(db, {
       reportId: docSnap.id,
-      before: { status: d.status, resolution: d.resolution ?? null },
-      after: { status: 'stale', resolution },
-      note: `Автоматический перевод в неактуальные (${resolution})`,
-      createdAt: nowTs,
+      reportData: d,
+      nextStatus: 'stale',
+      resolution,
+      logAction: 'report_marked_stale',
+      logActorId: 'system',
+      logBefore: { status: d.status, resolution: d.resolution ?? null },
+      logAfter: { status: 'stale', resolution },
+      logNote: `Автоматический перевод в неактуальные (${resolution})`,
+      nowMs,
     });
 
     result.updated++;

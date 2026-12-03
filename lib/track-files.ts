@@ -6,10 +6,15 @@ import type { Karaoke } from './types';
 import { deleteCloudFiles, isCloudFileUrl } from './blob-store';
 import { getKaraokes } from './storage';
 
-type TrackLike = Pick<Karaoke, 'id' | 'audioUrl'> & { style?: Partial<Karaoke['style']> };
+type TrackLike = Pick<Karaoke, 'id' | 'audioUrl' | 'audioAssetId'> & { style?: Partial<Karaoke['style']> };
 
 export function trackFileUrls(k: TrackLike): string[] {
-  return [k.audioUrl, k.style?.coverImage, k.style?.fontFile, k.style?.backgroundImage].filter(isCloudFileUrl);
+  return [
+    k.audioAssetId ? undefined : k.audioUrl,
+    k.style?.coverImage,
+    k.style?.fontFile,
+    k.style?.backgroundImage,
+  ].filter(isCloudFileUrl);
 }
 
 /**

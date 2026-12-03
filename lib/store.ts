@@ -92,6 +92,19 @@ export class Col<T extends Doc> {
     );
     return next;
   }
+  async patchAsync(id: string, partial: Partial<T>): Promise<T | undefined> {
+    const cur = this.map.get(id);
+    if (!cur) return undefined;
+    const next = { ...cur, ...partial };
+    for (const [k, v] of Object.entries(partial)) if (v === undefined) delete (next as Record<string, unknown>)[k];
+    this.map.set(id, next);
+    emitStore();
+    await updateDoc(doc(db, this.name, id), toFirestore(partial as Record<string, unknown>)).catch((e) => {
+      report(`update ${this.name}/${id}`, e);
+      throw e;
+    });
+    return next;
+  }
   /** Atomic +by on a numeric field, so two people acting at once can't overwrite each other. */
   increment(id: string, field: keyof T & string, by = 1) {
     const cur = this.map.get(id);

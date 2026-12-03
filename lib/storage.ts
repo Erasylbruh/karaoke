@@ -197,6 +197,36 @@ export function saveKaraoke(karaoke: Karaoke): Karaoke {
   return karaoke;
 }
 
+export async function saveKaraokeAsync(karaoke: Karaoke): Promise<Karaoke> {
+  KS.map.set(karaoke.id, karaoke);
+  if (karaoke.status === 'active' && karaoke.visibility === 'public') {
+    await K.set(karaoke);
+  } else {
+    await KS.set(karaoke);
+  }
+  return karaoke;
+}
+
+export async function updateKaraokeAsync(id: string, patch: Partial<Karaoke>): Promise<Karaoke | undefined> {
+  const cur = rawKaraoke(id);
+  if (!cur) return undefined;
+  const next = { ...cur, ...patch } as Karaoke;
+  for (const [k, v] of Object.entries(patch)) if (v === undefined) delete (next as unknown as Record<string, unknown>)[k];
+  if (KS.map.has(id)) KS.map.set(id, next);
+  if (KD.has(id)) KD.set(id, next);
+  if (next.status === 'active' && next.visibility === 'public') {
+    K.map.set(id, next);
+  } else {
+    K.map.delete(id);
+  }
+  if (!K.map.has(id) && KS.map.has(id)) return KS.patchAsync(id, patch);
+  if (!K.map.has(id)) {
+    KS.map.set(id, cur);
+    return KS.patchAsync(id, patch);
+  }
+  return K.patchAsync(id, patch);
+}
+
 export function updateKaraoke(id: string, patch: Partial<Karaoke>) {
   const cur = rawKaraoke(id);
   if (!cur) return undefined;
