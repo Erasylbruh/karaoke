@@ -68,6 +68,14 @@ export class Col<T extends Doc> {
   get(id: string): T | undefined {
     return this.map.get(id);
   }
+  write(item: T): Promise<void> {
+    return setDoc(doc(db, this.name, item.id), item);
+  }
+
+  writePatch(id: string, partial: Partial<T>): Promise<void> {
+    return updateDoc(doc(db, this.name, id), toFirestore(partial as Record<string, unknown>));
+  }
+
   /** Writes the whole document (creates it or replaces it). Returns a promise for callers that await durability. */
   set(item: T): Promise<void> {
     this.map.set(item.id, item);
@@ -327,8 +335,9 @@ function listen(key: string, w: Watch, ref: Query | DocumentReference) {
     connectionFailed = false;
   };
   const onError = (e: unknown) => {
+    w.loaded = false;
+    for (const id of [...w.docs]) drop(w, key, id);
     report(`listen ${key}`, e);
-    w.loaded = true;
   };
   if (ref.type === 'document') {
     return onSnapshot(
@@ -414,7 +423,7 @@ export async function loadCommentText(id: string) {
     const snap = await getDoc(doc(db, 'comments', id));
     if (snap.exists()) commentTexts.set(id, String((snap.data() as { content?: unknown }).content ?? ''));
   } catch {
-    /* no quote then */
+    commentTexts.delete(id);
   }
   emitStore();
 }

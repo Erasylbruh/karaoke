@@ -28,5 +28,9 @@
     "eslint-config-next": "^16.4.6",
     "tailwindcss": "^4",
     "typescript": "^5"
+  },
+  "overrides": {
+    "websocket-driver": "0.8.3",
+    "@grpc/grpc-js": "1.14.7"
   }
 }

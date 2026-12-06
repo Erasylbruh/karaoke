@@ -130,7 +130,9 @@ async function uploadCloudBlob(file: Blob, folder: string, onProgress?: UploadPr
 
   // HTTP 501: SUPABASE_SERVICE_ROLE_KEY is not set on the server yet, so use the old direct upload.
   // It works only while the anonymous upload policy exists (supabase/storage.dev.sql).
-  if (!supabaseConfigured) throw new Error('Supabase is not configured');
+  if (process.env.NODE_ENV !== 'development' || !supabaseConfigured) {
+    throw new StorageRefusedError('Серверная загрузка файлов не настроена', 501);
+  }
   const path = `${safeFolder}/${currentUser.uid}/${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   await sendToSupabase('POST', `${SUPABASE_URL}/storage/v1/object/${BUCKET}/${path}`, file, mimeType, onProgress);
   return PUBLIC_PREFIX + path;

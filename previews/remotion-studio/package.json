@@ -1,0 +1,16 @@
+{
+  "name": "karaokecraft-remotion-studio",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "studio": "remotion studio src/index.jsx --host=127.0.0.1 --port=3490",
+    "render:test": "remotion render src/index.jsx SmokeTest out/smoke-test.mp4",
+    "render:launch": "remotion render src/index.jsx KaraokeCraftLaunch out/KaraokeCraft_Motion_Launch_v7.mp4 --concurrency=4"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.548",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "remotion": "4.0.548"
+  }
+}

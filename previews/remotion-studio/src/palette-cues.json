@@ -1,0 +1,170 @@
+[
+  {
+    "at": 24.17,
+    "sources": [
+      "drums",
+      "piano"
+    ],
+    "strength": 1.46
+  },
+  {
+    "at": 24.42,
+    "sources": [
+      "piano"
+    ],
+    "strength": 2.12
+  },
+  {
+    "at": 24.54,
+    "sources": [
+      "piano"
+    ],
+    "strength": 1.0
+  },
+  {
+    "at": 24.66,
+    "sources": [
+      "drums",
+      "piano"
+    ],
+    "strength": 2.74
+  },
+  {
+    "at": 24.79,
+    "sources": [
+      "piano"
+    ],
+    "strength": 0.85
+  },
+  {
+    "at": 24.91,
+    "sources": [
+      "piano"
+    ],
+    "strength": 1.82
+  },
+  {
+    "at": 25.03,
+    "sources": [
+      "piano"
+    ],
+    "strength": 0.97
+  },
+  {
+    "at": 25.14,
+    "sources": [
+      "drums",
+      "piano"
+    ],
+    "strength": 1.39
+  },
+  {
+    "at": 25.27,
+    "sources": [
+      "piano"
+    ],
+    "strength": 1.1
+  },
+  {
+    "at": 25.39,
+    "sources": [
+      "piano"
+    ],
+    "strength": 2.56
+  },
+  {
+    "at": 25.51,
+    "sources": [
+      "piano"
+    ],
+    "strength": 1.63
+  },
+  {
+    "at": 25.63,
+    "sources": [
+      "drums",
+      "piano"
+    ],
+    "strength": 1.79
+  },
+  {
+    "at": 25.76,
+    "sources": [
+      "piano"
+    ],
+    "strength": 1.01
+  },
+  {
+    "at": 25.88,
+    "sources": [
+      "piano"
+    ],
+    "strength": 1.98
+  },
+  {
+    "at": 26.0,
+    "sources": [
+      "piano"
+    ],
+    "strength": 1.6
+  },
+  {
+    "at": 26.11,
+    "sources": [
+      "drums",
+      "piano"
+    ],
+    "strength": 2.18
+  },
+  {
+    "at": 26.37,
+    "sources": [
+      "piano"
+    ],
+    "strength": 2.23
+  },
+  {
+    "at": 26.48,
+    "sources": [
+      "piano"
+    ],
+    "strength": 1.01
+  },
+  {
+    "at": 26.6,
+    "sources": [
+      "drums",
+      "piano"
+    ],
+    "strength": 2.5
+  },
+  {
+    "at": 26.72,
+    "sources": [
+      "piano"
+    ],
+    "strength": 1.0
+  },
+  {
+    "at": 26.85,
+    "sources": [
+      "piano"
+    ],
+    "strength": 3.48
+  },
+  {
+    "at": 27.08,
+    "sources": [
+      "drums",
+      "piano"
+    ],
+    "strength": 2.75
+  },
+  {
+    "at": 27.21,
+    "sources": [
+      "piano"
+    ],
+    "strength": 1.39
+  }
+]

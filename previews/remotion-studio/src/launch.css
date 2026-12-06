@@ -1,0 +1,24 @@
+.kc-stage{overflow:hidden;background:#12101d;color:#fcf0e1;font-family:Arial,sans-serif}
+.kc-stationary,.kc-styleControl,.kc-ratioHeader,.kc-formatScreen,.kc-paletteBase{box-sizing:border-box;position:absolute}
+.kc-stationary{top:312px;left:67px;width:946px}
+.kc-label{font-size:35px;font-weight:650;letter-spacing:-.6px;margin:0 0 24px;color:#e2dcea}
+.kc-textArea{box-sizing:border-box;width:100%;min-height:683px;padding:33px 38px;background:#191725;border-radius:24px;border:2px solid #766582}
+.kc-typed{font-size:44px;font-weight:660;letter-spacing:-.8px;line-height:1.39}
+.kc-typed{white-space:pre-wrap}
+.kc-caret{display:inline-block;width:3px;height:.85em;margin-left:4px;background:#ffb547;vertical-align:middle}
+.kc-fileAction{width:fit-content;margin-top:23px;padding:12px 21px;border:1px solid #91809f;border-radius:22px;font-size:27px;color:#d8cbdf}
+.kc-styleControl{top:1620px;left:67px;width:946px;height:100px;padding:0 24px;border:1px solid #71607d;border-radius:19px;background:#171523f2;display:flex;align-items:center;justify-content:space-between;font-size:34px;font-weight:650}
+.kc-switch{width:86px;height:46px;border-radius:24px;background:#514258;position:relative}
+.kc-switch[data-on=true]{background:#ffb547}
+.kc-switch i{width:32px;height:32px;position:absolute;left:7px;top:7px;border-radius:50%;background:#fff5e7}
+.kc-switch[data-on=true] i{left:47px;background:#281f31}
+.kc-ratioHeader{left:0;right:0;top:234px;text-align:center}
+.kc-ratios{position:relative;display:flex;margin:auto;width:fit-content;justify-content:center;gap:23px}
+.kc-ratios i{position:absolute;inset:0 auto 0 0;width:165px;border-radius:22px;background:#ffbe66}
+.kc-ratios span{position:relative;box-sizing:border-box}
+.kc-ratios span{font-size:62px;line-height:1;padding:15px 0 18px;width:165px;border-radius:22px;font-weight:750;font-variant-numeric:tabular-nums;border:2px solid #786789;color:#c9bdd0}
+.kc-ratios span[data-on=true]{background:#ffbe66;border-color:#ffbe66;color:#26192c}
+.kc-formatScreen{overflow:hidden;border:3px solid #c1afcb81;background:#211a2d}
+.kc-output{display:block;width:100%;height:100%;object-fit:contain}
+.kc-paletteBase{left:88px;top:1539px;width:904px;height:165px;background:#151321f0;border:1px solid #baaac467;border-radius:23px}
+.kc-url{position:absolute;top:1111px;left:0;width:100%;color:#ffeccc;text-align:center;font-size:51px;font-weight:660;letter-spacing:-1.9px}

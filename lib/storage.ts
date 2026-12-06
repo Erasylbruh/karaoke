@@ -194,14 +194,12 @@ export function initialRecommendationScore(authorId: string): number {
   return getFollowersCount(authorId) >= 3 ? 20 : 10;
 }
 
-export function saveKaraoke(karaoke: Karaoke): Karaoke {
-  KS.map.set(karaoke.id, karaoke);
-  if (karaoke.status === 'active' && karaoke.visibility === 'public') {
-    void K.set(karaoke).catch(() => undefined);
-  } else {
-    void KS.set(karaoke).catch(() => undefined);
-  }
-  return karaoke;
+export async function saveKaraoke(karaoke: Karaoke): Promise<void> {
+  await KS.write(karaoke);
+}
+
+export async function saveKaraokeChanges(id: string, patch: Partial<Karaoke>): Promise<void> {
+  await KS.writePatch(id, patch);
 }
 
 export function updateKaraoke(id: string, patch: Partial<Karaoke>) {
@@ -718,12 +716,17 @@ export function isFollowing(followerId: string | undefined, targetId: string): b
   return (cols.follows.get(targetId)?.followers || []).includes(followerId);
 }
 
+/** True once `follows:{targetId}` answered; until then "not following" may just mean "not loaded". */
+export const followsLoaded = (targetId: string) => isWatchLoaded(`follows:${targetId}`);
+
 /**
  * Adds or removes only `followerId` (arrayUnion / arrayRemove), so a cache that hasn't loaded the
- * list, or loaded it a moment ago, can never overwrite other people's follows.
+ * list, or loaded it a moment ago, can never overwrite other people's follows. Does nothing until the
+ * list is loaded: a click then could follow twice (a second notification) or fail to unfollow.
  */
 export function toggleFollow(followerId: string, targetId: string): { following: boolean; count: number } {
   const list = cols.follows.get(targetId)?.followers || [];
+  if (!followsLoaded(targetId)) return { following: list.includes(followerId), count: list.length };
   const following = list.includes(followerId);
   const next = following ? list.filter((id) => id !== followerId) : [...list, followerId];
   cols.follows.map.set(targetId, { id: targetId, followers: next });

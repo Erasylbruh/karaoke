@@ -23,10 +23,8 @@ on conflict (id) do update
 -- and bans, then hands out a one-time signed upload URL. That needs SUPABASE_SERVICE_ROLE_KEY in
 -- Vercel (Project → Settings → Environment Variables). Deletions go through /api/storage/delete.
 --
--- Once the key is set, the new code is deployed and an upload has been checked on the live site,
--- close direct anonymous uploads (run this line on its own):
---
---   drop policy if exists "uploads: anyone can upload" on storage.objects;
---
+-- Apply after signed uploads are configured. The separate development SQL is for local fixtures.
+drop policy if exists "uploads: anyone can upload" on storage.objects;
+
 -- Public bucket: files are readable by URL without a policy. There are no update/delete policies,
 -- so files cannot be overwritten or removed with the publishable key.

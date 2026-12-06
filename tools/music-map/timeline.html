@@ -1,0 +1,86 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Карта музыки</title>
+<style>
+:root{color-scheme:dark;font:15px system-ui,sans-serif;background:#11141b;color:#ecf0f7}
+body{margin:0 auto;padding:28px;max-width:1320px}h1{font-size:26px;margin:0 0 6px}p{color:#afb8cb;margin:6px 0 18px;line-height:1.5}
+.viewport{overflow:auto;background:#191e28;border:1px solid #333d50;border-radius:14px}
+canvas{display:block;min-width:820px;width:100%;height:620px;cursor:crosshair}
+aside{margin:14px 0;padding:14px 16px;background:#191e28;border-radius:12px;font-variant-numeric:tabular-nums;line-height:1.7}
+a{color:#94c6ff}code{color:#ffce91}
+</style></head><body><h1 id="title">Карта музыки</h1><p id="meta"></p>
+<div class="viewport"><canvas id="graph" aria-label="Шкала громкости, нот, ударов и инструментальных партий"></canvas></div>
+<aside id="info" aria-live="polite">Наведите на шкалу, чтобы увидеть значения. Клик фиксирует позицию. Стрелками можно сдвигаться на один шаг.</aside>
+<p>Каждая строка партий использует одну шкалу от −65 до −12 dBFS. Ромб отмечает атаку, а не обязательно музыкальную долю. Ноты показывают преобладающую высоту звука по оценке алгоритма. Кривая партии может содержать примесь соседних инструментов.</p>
+<p id="links">Числовые данные — <a href="map.json">JSON</a>, <a href="activity.csv">громкость CSV</a>, <a href="attacks.csv">атаки CSV</a>.</p>
+<script id="data" type="application/json">__MUSIC_MAP_JSON__</script>
+<script>
+(()=>{
+const r=JSON.parse(document.querySelector('#data').textContent);
+const c=document.querySelector('#graph'), ctx=c.getContext('2d');
+c.tabIndex=0;
+const order=['mix','pitch','beat','vocals','drums','bass','guitar','piano','other'];
+const labels=['Весь микс','Ноты','Оценка долей','Вокал','Ударные','Бас','Гитара','Пианино','Остальное'];
+const colors=['#ffb985','#bfadff','#c4ccdc','#f08ac1','#ff967e','#89d5fa','#8de3ba','#ffe187','#a5aff9'];
+document.querySelector('#title').textContent=r.file;
+document.querySelector('#meta').textContent=r.duration+' с · '+r.model+' · шаг '+r.step+' с'+
+  (r.bpm_candidates.length?' · кандидаты BPM '+r.bpm_candidates.map(x=>x.bpm).join(' / '):'');
+let selected=null,locked=false,left=126, width=1, h=620;
+const row=63, top=23, clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+function draw(){
+ const scale=window.devicePixelRatio||1;
+ const tw=c.clientWidth;
+ c.width=Math.round(tw*scale);c.height=h*scale;ctx.scale(scale,scale);
+ width=tw-left-18;const x=t=>left+width*t/r.duration;
+ ctx.clearRect(0,0,tw,h);
+ ctx.font='12px system-ui';ctx.fillStyle='#abbbd4';
+ const tick=r.duration<=40?2:Math.ceil(r.duration/16);
+ for(let i=0;i<=r.duration;i+=tick){
+   const xx=x(i);
+   ctx.strokeStyle='#343e50';ctx.beginPath();ctx.moveTo(xx,top);ctx.lineTo(xx,top+row*9);ctx.stroke();
+   ctx.fillText(i+' c',xx+3,16);
+ }
+ for(let j=0;j<order.length;j++){
+   const src=order[j], y=top+j*row;
+   ctx.fillStyle=j%2?'#232b3b33':'#0e142533';ctx.fillRect(left,y,width,row);
+   ctx.fillStyle=colors[j];ctx.font='600 14px system-ui';ctx.fillText(labels[j],10,y+32);
+   if(src==='beat'){
+     for(const t of r.beat_grid){ctx.fillRect(x(t),y+25,1,y+44-(y+25));}
+   }else if(src==='pitch'){
+     for(const [s,notes] of Object.entries(r.pitch_estimates)){
+       ctx.fillStyle=colors[order.indexOf(s)];
+       for(const n of notes)ctx.fillRect(x(n.at),y+53-clamp((n.midi-24)/64,0,1)*44,Math.max(2,width*r.step/r.duration*.65),2);
+     }
+   }else{
+     const values=src==='mix'?r.mix_dbfs:r.stem_dbfs[src];
+     const yv=v=>y+54-clamp((v+65)/53,0,1)*44;
+     ctx.beginPath();values.forEach((v,i)=>ctx.lineTo(x(Math.min(i*r.step,r.duration)),yv(v)));
+     ctx.strokeStyle=colors[j];ctx.lineWidth=1.5;ctx.stroke();
+     for(const attack of (r.attacks[src]||[])){
+       const xx=x(attack.at), yy=y+56;
+       ctx.beginPath();ctx.moveTo(xx,yy-3);ctx.lineTo(xx+3,yy);ctx.lineTo(xx,yy+3);ctx.lineTo(xx-3,yy);ctx.fill();
+     }
+   }
+ }
+ if(selected!==null){
+   const xx=x(selected);
+   ctx.strokeStyle='#fff';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(xx,top);ctx.lineTo(xx,top+row*9);ctx.stroke();
+ }
+}
+function show(t){
+ selected=clamp(t,0,r.duration);
+ const i=Math.min(r.mix_dbfs.length-1,Math.floor(selected/r.step));
+ const levels=order.slice(3).map((s,j)=>labels[j+3]+' '+r.stem_dbfs[s][i].toFixed(1)+' dBFS');
+ const hits=Object.entries(r.attacks).flatMap(([s,items])=>items.filter(a=>Math.abs(a.at-selected)<=.08).map(a=>labels[order.indexOf(s)]+' '+a.at.toFixed(2)+' с'));
+ const pitches=Object.entries(r.pitch_estimates).flatMap(([s,items])=>items.filter(a=>Math.abs(a.at-selected)<r.step/2).map(a=>labels[order.indexOf(s)]+' '+a.note));
+ document.querySelector('#info').textContent=selected.toFixed(2)+' с · микс '+r.mix_dbfs[i].toFixed(1)+' dBFS · '+levels.join(' · ')+(hits.length?' | Атаки: '+hits.join(', '):'')+(pitches.length?' | Оценки нот: '+pitches.join(', '):'');
+ draw();
+}
+const getTime=e=>(e.clientX-c.getBoundingClientRect().left-left)*r.duration/width;
+c.addEventListener('pointermove',e=>{if(!locked)show(getTime(e));});
+c.addEventListener('click',e=>{locked=!locked;show(getTime(e));});
+c.addEventListener('keydown',e=>{
+ if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();locked=true;show((selected??0)+r.step*(e.key==='ArrowRight'?1:-1));}
+});
+new ResizeObserver(draw).observe(c);draw();
+})();
+</script></body></html>
+

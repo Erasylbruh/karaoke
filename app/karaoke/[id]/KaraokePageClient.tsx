@@ -22,6 +22,7 @@ import {
   getPlaylists,
   getComments,
   updateKaraoke,
+  followsLoaded,
 } from '@/lib/storage';
 import { useAuth } from '@/context/AuthContext';
 import { synthPlayer } from '@/lib/audio-synthesizer';
@@ -631,7 +632,7 @@ function KaraokePlayerContent() {
           <span style={{ fontWeight: 600 }}>{author.name}</span>
         )}
         {user?.id !== karaoke.authorId && (
-          <button className="bt sm" onClick={handleFollow} aria-pressed={following}>
+          <button className="bt sm" onClick={handleFollow} aria-pressed={following} disabled={!followsLoaded(karaoke.authorId)}>
             {following ? 'Вы подписаны' : 'Подписаться'}
           </button>
         )}

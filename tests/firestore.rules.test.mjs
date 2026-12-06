@@ -317,3 +317,16 @@ test('aligner address: only the service account, only a tunnel url and a time', 
   await assertFails(as('alice').doc('services/aligner').set({ uid: 'alice' }));
   await assertFails(as('admin').doc('services/aligner').set({ uid: 'admin' }));
 });
+
+
+test('reviews follow parent visibility for guests', async () => {
+  const list = (client) => client.collection('comments').where('karaokeId', '==', 'k1').get();
+  await assertSucceeds(list(guest()));
+  await env.withSecurityRulesDisabled(async ctx => {
+    await ctx.firestore().doc('karaokes/k1').update({ visibility: 'private' });
+  });
+  await assertFails(list(guest()));
+  await assertFails(guest().doc('comments/c1').get());
+  await assertSucceeds(list(as('alice')));
+  await assertSucceeds(as('bob').doc('comments/c1').get());
+});

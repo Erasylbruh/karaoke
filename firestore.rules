@@ -231,8 +231,17 @@ service cloud.firestore {
 
     // ---------------- Reviews ----------------
 
+    function readableReviewTrack(trackId) {
+      let track = get(projectPath(trackId)).data;
+      return track.status == 'active' && track.visibility in ['public', 'unlisted'] ||
+        ownsProfile(track.authorId);
+    }
+
     match /comments/{id} {
-      allow read: if true;
+      allow read: if isAdmin() ||
+        (signedIn() && resource.data.userId == request.auth.uid) ||
+        (signedIn() && get(/databases/$(database)/documents/comments/$(resource.data.parentId)).data.userId == request.auth.uid) ||
+        readableReviewTrack(resource.data.karaokeId);
       // Name and avatar are copies of the author's profile, so nobody can post under another name.
       allow create: if activeSignedIn() && verifiedEmail() && request.resource.data.userId == request.auth.uid &&
         request.resource.data.id == id &&
@@ -242,7 +251,7 @@ service cloud.firestore {
         request.resource.data.userName == get(userPath(request.auth.uid)).data.name &&
         request.resource.data.userAvatar == get(userPath(request.auth.uid)).data.get('avatar', '') &&
         request.resource.data.content is string && request.resource.data.content.size() >= 1 && request.resource.data.content.size() <= 1000 &&
-        exists(projectPath(request.resource.data.karaokeId));
+        readableReviewTrack(request.resource.data.karaokeId);
       // Pinning: the track author or an admin.
       allow update: if changedKeys().hasOnly(['pinned']) && (
         isAdmin() || (activeSignedIn() && get(projectPath(resource.data.karaokeId)).data.authorId == request.auth.uid)

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Plus } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 import { getPublicKaraokes, getAuthor } from '@/lib/storage';
+import { cols, connectionFailed } from '@/lib/store';
 import { useDataVersion } from '@/components/DataProvider';
 import KaraokeTile from '@/components/karaoke/KaraokeTile';
 
@@ -211,7 +212,9 @@ function CatalogContent() {
       </div>
 
       <div className="gr" id="gr">
-        {filteredKaraokes.length > 0 ? (
+        {!cols.karaokes.loaded && !connectionFailed ? (
+          <p className="mu" role="status">Загрузка каталога…</p>
+        ) : filteredKaraokes.length > 0 ? (
           filteredKaraokes.map((item) => (
             <KaraokeTile
               key={item.id}

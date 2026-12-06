@@ -80,31 +80,33 @@ export async function fetchCatalogForSeo(): Promise<{
   const tracks: PublicTrackMeta[] = [];
   const usernames: string[] = [];
   try {
-    const [kRes, uRes] = await Promise.all([
-      fetch(`${FIRESTORE_BASE}:runQuery`, {
+    let cursor: string | undefined;
+    const pageSize = 300;
+    while (true) {
+      const kRes = await fetch(`${FIRESTORE_BASE}:runQuery`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           structuredQuery: {
+            select: { fields: ['title', 'artist', 'description', 'createdAt', 'tags'].map(fieldPath => ({ fieldPath })) },
             from: [{ collectionId: 'karaokes' }],
             where: {
               compositeFilter: {
                 op: 'AND',
-                filters: [
-                  { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'active' } } },
-                  { fieldFilter: { field: { fieldPath: 'visibility' }, op: 'EQUAL', value: { stringValue: 'public' } } },
-                ],
+                filters: ['status', 'visibility'].map((fieldPath) => ({
+                  fieldFilter: { field: { fieldPath }, op: 'EQUAL', value: { stringValue: fieldPath === 'status' ? 'active' : 'public' } },
+                })),
               },
             },
-            limit: 300,
+            orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+            startAt: cursor ? { values: [{ referenceValue: cursor }], before: false } : undefined,
+            limit: pageSize,
           },
         }),
-      }),
-      fetch(`${FIRESTORE_BASE}/users?pageSize=200`),
-    ]);
-
-    if (kRes.ok) {
-      const rows = (await kRes.json()) as Array<{ document?: { name?: string; fields?: Record<string, FsValue> } }>;
+      });
+      if (!kRes.ok) break;
+      const rows = (await kRes.json() as Array<{ document?: { name?: string; fields?: Record<string, FsValue> } }>)
+        .filter(row => row.document);
       for (const row of rows) {
         const f = row.document?.fields;
         if (!f) continue;
@@ -122,14 +124,24 @@ export async function fetchCatalogForSeo(): Promise<{
           tags,
         });
       }
+      const next = rows.at(-1)?.document?.name;
+      if (rows.length < pageSize || !next || next === cursor) break;
+      cursor = next;
     }
 
-    if (uRes.ok) {
-      const data = (await uRes.json()) as { documents?: Array<{ fields?: Record<string, FsValue> }> };
+    let pageToken = '';
+    while (true) {
+      const params = new URLSearchParams({ pageSize: '200', 'mask.fieldPaths': 'username' });
+      if (pageToken) params.set('pageToken', pageToken);
+      const uRes = await fetch(`${FIRESTORE_BASE}/users?${params}`);
+      if (!uRes.ok) break;
+      const data = await uRes.json() as { documents?: Array<{ fields?: Record<string, FsValue> }>; nextPageToken?: string };
       for (const d of data.documents ?? []) {
         const tag = str(d.fields?.username).toLowerCase();
         if (tag && /^[a-z0-9_]{3,20}$/.test(tag)) usernames.push(tag);
       }
+      if (!data.nextPageToken || data.nextPageToken === pageToken) break;
+      pageToken = data.nextPageToken;
     }
   } catch {
     /* fallback to static routes if offline during build */

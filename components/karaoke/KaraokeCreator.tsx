@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Karaoke, LyricLine, LyricWord, Visibility } from '@/lib/types';
 import { useAuth } from '@/context/AuthContext';
-import { saveKaraoke, updateKaraoke, getKaraokeById, fetchKaraokeById, getKaraokes, artistSlug, initialRecommendationScore, uid, getGenres, MAX_GENRES } from '@/lib/storage';
+import { saveKaraoke, saveKaraokeChanges, getKaraokeById, fetchKaraokeById, getKaraokes, artistSlug, initialRecommendationScore, uid, getGenres, MAX_GENRES } from '@/lib/storage';
 import { pluralRu, safeMediaUrl } from '@/lib/format';
 import { isBlobRef, putBlob, resolveBlobUrl } from '@/lib/blob-store';
 import {
@@ -565,7 +565,24 @@ export default function KaraokeCreator({ editId }: { editId?: string } = {}) {
   const toggleGenre = (g: string) =>
     setGenres((cur) => (cur.includes(g) ? cur.filter((x) => x !== g) : cur.length >= MAX_GENRES ? cur : [...cur, g]));
 
+  const publishInProgress = useRef(false);
+  const [publishing, setPublishing] = useState(false);
+
   const handlePublish = async () => {
+    if (publishInProgress.current) return;
+    publishInProgress.current = true;
+    setPublishing(true);
+    try {
+      await persistProject();
+    } catch {
+      showToast('Не удалось сохранить проект. Проверьте подключение и попробуйте снова.');
+    } finally {
+      publishInProgress.current = false;
+      setPublishing(false);
+    }
+  };
+
+  const persistProject = async () => {
     if (!user) return openAuthPrompt('Чтобы опубликовать караоке, войдите или зарегистрируйтесь.');
     // New tracks need a confirmed email (firestore.rules); otherwise the save would fail silently.
     if (!editId && !(await ensureVerified())) return showToast('Подтвердите email по ссылке из письма, чтобы публиковать караоке');
@@ -582,7 +599,7 @@ export default function KaraokeCreator({ editId }: { editId?: string } = {}) {
     const existingArtist = knownArtists.find((a) => artistSlug(a) === artistSlug(artist));
 
     if (editId) {
-      updateKaraoke(editId, {
+      await saveKaraokeChanges(editId, {
         title: title.trim(),
         artist: existingArtist ?? (artist.trim() || 'Неизвестный исполнитель'),
         description: description.trim(),
@@ -594,7 +611,7 @@ export default function KaraokeCreator({ editId }: { editId?: string } = {}) {
         lyrics: finalLines,
       });
       showToast('Изменения сохранены');
-      setTimeout(() => router.push('/studio/content'), 700);
+      router.push('/studio/content');
       return;
     }
     const newId =
@@ -623,11 +640,11 @@ export default function KaraokeCreator({ editId }: { editId?: string } = {}) {
       lyrics: finalLines,
     };
 
-    saveKaraoke(newKaraoke);
+    await saveKaraoke(newKaraoke);
     showToast(
       visibility === 'public' ? 'Опубликовано!' : visibility === 'unlisted' ? 'Сохранено: доступно по ссылке' : 'Сохранено: видите только вы'
     );
-    setTimeout(() => router.push(`/karaoke/${encodeURIComponent(newKaraoke.id)}`), 900);
+    router.push(`/karaoke/${encodeURIComponent(newKaraoke.id)}`);
   };
 
   // ---------- Preview ----------
@@ -1080,7 +1097,7 @@ export default function KaraokeCreator({ editId }: { editId?: string } = {}) {
                   )}
                 </div>
                 <div className="row">
-                  <button className="bt pr" onClick={handlePublish}>
+                  <button className="bt pr" onClick={handlePublish} disabled={publishing}>
                     {editId ? 'Сохранить изменения' : visibility === 'public' ? 'Опубликовать' : 'Сохранить'}
                   </button>
                   <button className="bt" onClick={() => startDownload(previewKaraoke, aspectRatio === 'h' ? 'landscape' : 'reel')} disabled={finalLines.length === 0}>Скачать видео</button>

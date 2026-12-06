@@ -252,7 +252,9 @@ async function deleteEverything(
   await run('Удаляем профиль', () => deleteDoc(doc(db, 'users', uid)));
 
   // Moderation notices can be removed only once the profile is gone (the rules check that).
-  for (const n of notifications) await deleteDoc(n.ref).catch(() => undefined);
+  await run('Удаляем уведомления модерации', async () => {
+    for (const n of notifications) await deleteDoc(n.ref);
+  });
 
   await run('Удаляем личные данные', async () => {
     const ref = doc(db, 'userPrivate', uid);

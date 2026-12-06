@@ -22,6 +22,7 @@ import {
   tagOwner,
   userLoaded,
   USERNAME_RE,
+  followsLoaded,
 } from '@/lib/storage';
 import { safeDecode, safeMediaUrl, pluralRu } from '@/lib/format';
 import { useAuth } from '@/context/AuthContext';
@@ -115,7 +116,7 @@ export default function PublicProfilePage() {
         {isOwner ? (
           <Link href="/studio/settings" className="bt">Редактировать в студии</Link>
         ) : (
-          <button className={`bt ${following ? '' : 'pr'}`} onClick={handleFollow} aria-pressed={following}>
+          <button className={`bt ${following ? '' : 'pr'}`} onClick={handleFollow} aria-pressed={following} disabled={!followsLoaded(profile.id)}>
             {following ? 'Вы подписаны' : 'Подписаться'}
           </button>
         )}
